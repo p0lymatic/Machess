@@ -12,6 +12,7 @@ int main(int argc,char**argv){try{
  done=false;int calls=0;auto id=http.start({"GET","/slow","","",true},{},[&](Response r){CHECK(r.cancelled);calls++;done=true;});http.pump();http.cancel(id);wait();http.cancel(id);CHECK(calls==1);
  done=false;std::vector<std::string> lines;Ndjson nd([&](auto line){lines.push_back(Json(line).str("type"));});
  http.start({"GET","/stream","","",true},[&](auto s){nd.feed(s);},[&](Response r){CHECK(r.status==200);nd.finish();done=true;});wait();CHECK(lines.size()==2&&lines[1]=="gameFinish");
+ done=false;http.start({"GET","/large","","",false},{},[&](Response r){result=r;done=true;});wait();CHECK(!result.ok()&&!result.error.empty()&&result.body.size()<=4194304);
  done=false;http.start({"GET","/rate","","",false},{},[&](Response r){result=r;done=true;});wait();CHECK(result.status==429&&result.retry_after==65);
  CHECK(http.cooldown_remaining()>60000);
  std::cout<<"http: real curl multi localhost POST encoding, fragmented stream, cancellation once, Retry-After OK\n";

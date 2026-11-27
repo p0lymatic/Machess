@@ -6,11 +6,11 @@ namespace machess {
 struct Http::Task {
     unsigned id=0;CURL* easy=nullptr;curl_slist* headers=nullptr;Request request;Response response;
     std::function<void(const std::string&)> chunk;std::function<void(Response)> done;
-    std::string incoming;bool overflow=false;
+    std::string incoming;bool overflow=false;int64_t last_data=0;
     ~Task(){if(easy)curl_easy_cleanup(easy);if(headers)curl_slist_free_all(headers);}
     static size_t write(char* data,size_t sz,size_t count,void* p){auto& t=*static_cast<Task*>(p);size_t n=sz*count;
-        if(t.incoming.size()+n>(t.request.stream?1048576:4194304)){t.overflow=true;return 0;}
-        try{t.incoming.append(data,n);}catch(...){return 0;}return n;}
+        if(t.incoming.size()+n>(t.request.stream?1048576:4194304)||t.response.body.size()+t.incoming.size()+n>4194304){t.overflow=true;return 0;}
+        try{t.incoming.append(data,n);t.last_data=monotonic_ms();}catch(...){return 0;}return n;}
     static size_t header(char* data,size_t sz,size_t count,void* p){auto& t=*static_cast<Task*>(p);size_t n=sz*count;
         try{std::string h(data,n);std::transform(h.begin(),h.end(),h.begin(),[](unsigned char c){return std::tolower(c);});
             if(h.rfind("retry-after:",0)==0)t.response.retry_after=std::clamp(std::atoi(h.c_str()+12),0,3600);
@@ -27,14 +27,18 @@ unsigned Http::start(Request request,std::function<void(const std::string&)> chu
     auto t=std::make_unique<Task>();unsigned id=next_++;t->id=id;t->request=std::move(request);t->chunk=std::move(chunk);t->done=std::move(done);tasks_[id]=std::move(t);return id;
 }
 void Http::activate(Task& t){
-    t.easy=curl_easy_init();if(!t.easy)throw std::runtime_error("Не удалось создать запрос");auto e=t.easy;
+    t.last_data=monotonic_ms();t.easy=curl_easy_init();if(!t.easy)throw std::runtime_error("Не удалось создать запрос");auto e=t.easy;
     curl_easy_setopt(e,CURLOPT_URL,(base_+t.request.path).c_str());
     curl_easy_setopt(e,CURLOPT_USERAGENT,"Machess/0.1 (https://github.com/p0lymatic/Machess)");
     curl_easy_setopt(e,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(e,CURLOPT_SSL_VERIFYHOST,2L);
+    #if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(e,CURLOPT_PROTOCOLS_STR,base_=="https://lichess.org"?"https":"http");
+#else
     curl_easy_setopt(e,CURLOPT_PROTOCOLS,long(base_=="https://lichess.org"?CURLPROTO_HTTPS:CURLPROTO_HTTP));
+#endif
     curl_easy_setopt(e,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(e,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(e,CURLOPT_CONNECTTIMEOUT_MS,10000L);curl_easy_setopt(e,CURLOPT_TIMEOUT_MS,t.request.stream?0L:20000L);
-    curl_easy_setopt(e,CURLOPT_LOW_SPEED_LIMIT,1L);curl_easy_setopt(e,CURLOPT_LOW_SPEED_TIME,30L);
+    if(!t.request.stream){curl_easy_setopt(e,CURLOPT_LOW_SPEED_LIMIT,1L);curl_easy_setopt(e,CURLOPT_LOW_SPEED_TIME,15L);}
     curl_easy_setopt(e,CURLOPT_WRITEFUNCTION,&Task::write);curl_easy_setopt(e,CURLOPT_WRITEDATA,&t);
     curl_easy_setopt(e,CURLOPT_HEADERFUNCTION,&Task::header);curl_easy_setopt(e,CURLOPT_HEADERDATA,&t);
     t.headers=curl_slist_append(t.headers,t.request.stream?"Accept: application/x-ndjson":"Accept: application/json");
@@ -64,6 +68,7 @@ void Http::pump(){
     }
     int left=0;std::vector<std::pair<unsigned,CURLcode>> completed;
     while(auto msg=curl_multi_info_read(multi_,&left))if(msg->msg==CURLMSG_DONE)for(auto& kv:tasks_)if(kv.second->easy==msg->easy_handle)completed.push_back({kv.first,msg->data.result});
+    for(auto& kv:tasks_)if(kv.second->easy&&kv.second->request.stream&&monotonic_ms()-kv.second->last_data>30000)kv.second->response.error="Поток не отвечает";
     // Parser errors terminate a stream and enter the same reconnect path as transport errors.
     for(auto& kv:tasks_)if(!kv.second->response.error.empty()&&std::none_of(completed.begin(),completed.end(),[&](auto x){return x.first==kv.first;}))completed.push_back({kv.first,CURLE_WRITE_ERROR});
     for(auto c:completed){auto i=tasks_.find(c.first);if(i==tasks_.end())continue;auto& t=*i->second;long status=0;curl_easy_getinfo(t.easy,CURLINFO_RESPONSE_CODE,&status);t.response.status=status;

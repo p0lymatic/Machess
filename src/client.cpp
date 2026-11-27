@@ -26,9 +26,9 @@ void Client::logout(){
 void Client::start_events(){
     auto gen=generation_;events_ready=false;event_retry_=0;
     event_parser_=std::make_shared<Ndjson>([this,gen](const std::string& line){if(gen!=generation_)return;
-        events.consume(line);event_attempt_=0;if(!events.notification.empty())message=events.notification;changed();});auto parser=event_parser_;
-    event_request_=http_.start({"GET","/api/stream/event","",token_,true},[this,gen,parser](const std::string& s){if(gen!=generation_)return;events_ready=true;parser->feed(s);},[this,gen](Response r){
-        if(gen!=generation_)return;event_request_=0;events_ready=false;if(r.cancelled)return;
+        events.consume(line);auto j=Json(line);auto type=j.str("type");if((type=="challengeCanceled"||type=="challengeDeclined")&&j.get("challenge").str("id")==outgoing_challenge)outgoing_challenge.clear();if(type=="gameStart"&&j.get("game").str("id")==outgoing_challenge)outgoing_challenge.clear();event_attempt_=0;if(!events.notification.empty())message=events.notification;changed();});auto parser=event_parser_;
+    event_request_=http_.start({"GET","/api/stream/event","",token_,true},[this,gen,parser](const std::string& s){if(gen!=generation_)return;events_ready=true;parser->feed(s);},[this,gen,parser](Response r){
+        if(gen!=generation_)return;try{if(r.ok())parser->finish();}catch(const std::exception&e){r.error=e.what();}event_request_=0;events_ready=false;if(r.cancelled)return;
         failed(r,"Поток событий");int delay=retry_delay(event_attempt_++,r.status,r.retry_after);if(delay>=0&&authenticated)event_retry_=monotonic_ms()+delay;changed();});
 }
 void Client::refresh_games(){
@@ -49,8 +49,8 @@ void Client::start_game(){
         Json j(line);bool full=j.str("type")=="gameFull";game.reconcile(line,monotonic_ms());
         if(full){game_ready=true;game_attempt_=0;message=game.live()?"Партия синхронизирована":"Партия завершена";}
         if(!pending_move.empty()&&((game.moves.size()>pending_ply_)||!game.live()))pending_move.clear();changed();});auto parser=game_parser_;
-    game_request_=http_.start({"GET","/api/board/game/stream/"+urlencode(id),"",token_,true},[this,gen,gg,parser](auto s){if(gen==generation_&&gg==game_generation_)parser->feed(s);},[this,gen,gg](Response r){
-        if(gen!=generation_||gg!=game_generation_)return;game_request_=0;game_ready=false;if(r.cancelled)return;
+    game_request_=http_.start({"GET","/api/board/game/stream/"+urlencode(id),"",token_,true},[this,gen,gg,parser](auto s){if(gen==generation_&&gg==game_generation_)parser->feed(s);},[this,gen,gg,parser](Response r){
+        if(gen!=generation_||gg!=game_generation_)return;try{if(r.ok())parser->finish();}catch(const std::exception&e){r.error=e.what();}game_request_=0;game_ready=false;if(r.cancelled)return;
         if(game.loaded&&!game.live()){message="Партия завершена";changed();return;}
         failed(r,"Поток партии");int delay=retry_delay(game_attempt_++,r.status,r.retry_after);if(delay>=0)game_retry_=monotonic_ms()+delay;changed();});
 }

@@ -17,6 +17,7 @@ Json Json::get(const char* k)const{
     auto obj=json_node_get_object(node_);return Json(json_object_has_member(obj,k)?json_object_get_member(obj,k):nullptr);
 }
 bool Json::has(const char* k)const{return get(k).node_!=nullptr;}
+bool Json::is_string(const char* k)const{auto j=get(k);return j.node_&&JSON_NODE_HOLDS_VALUE(j.node_)&&json_node_get_value_type(j.node_)==G_TYPE_STRING;}
 std::string Json::str(const char* k,const std::string& fallback)const{auto j=get(k);return j.node_&&json_node_get_value_type(j.node_)==G_TYPE_STRING?json_node_get_string(j.node_):fallback;}
 int64_t Json::number(const char* k,int64_t f)const{auto j=get(k);if(!j.node_)return f;auto t=json_node_get_value_type(j.node_);return t==G_TYPE_INT64||t==G_TYPE_DOUBLE?json_node_get_int(j.node_):f;}
 bool Json::boolean(const char* k,bool f)const{auto j=get(k);return j.node_&&json_node_get_value_type(j.node_)==G_TYPE_BOOLEAN?json_node_get_boolean(j.node_):f;}
@@ -29,13 +30,13 @@ void Ndjson::feed(const std::string& bytes){
 void Ndjson::finish(){if(buffer_.find_first_not_of(" \t\r")!=std::string::npos){Json check(buffer_);line_(buffer_);}buffer_.clear();}
 bool Game::reconcile(const std::string& line,int64_t now){
     Json j(line);auto type=j.str("type");last_animation.reset();if(type!="gameFull"&&type!="gameState")return false;
-    bool full=type=="gameFull";if(full&&loaded&&j.str("id")!=id)throw std::runtime_error("Другой идентификатор партии");if(!full&&!loaded)throw std::runtime_error("Нет начального состояния партии");
+    bool full=type=="gameFull";if(full&&(!valid_id(j.str("id"))||(!id.empty()&&j.str("id")!=id)))throw std::runtime_error("Другой идентификатор партии");if(!full&&!loaded)throw std::runtime_error("Нет начального состояния партии");
     if(full){auto v=j.get("variant").str("key");if(v!="standard"&&v!="fromPosition")throw std::runtime_error("Поддерживаются обычные шахматы");}
-    auto s=full?j.get("state"):Json(line);if(!s.has("moves"))throw std::runtime_error("Нет списка ходов");
+    auto s=full?j.get("state"):Json(line);if(!s.is_string("moves"))throw std::runtime_error("Нет списка ходов");
     std::istringstream in(s.str("moves"));std::vector<std::string> next;std::string u;while(in>>u){if(next.size()>=4096)throw std::runtime_error("Слишком длинная партия");next.push_back(u);}
     if(!full&&(next.size()<moves.size()||!std::equal(moves.begin(),moves.end(),next.begin())))return false;
-    auto fen=full?j.str("initialFen","startpos"):initial_fen;Board candidate=fen=="startpos"?Board():Board::from_fen(fen);std::vector<std::string> notation;std::optional<Move> last;
-    for(const auto& move:next){auto m=candidate.find(move);if(!m)throw std::runtime_error("Нелегальный ход сервера; нужна синхронизация");notation.push_back(candidate.san(*m));candidate.play(*m);last=m;}
+    auto fen=full?j.str("initialFen","startpos"):initial_fen;Board candidate=!full?board:(fen=="startpos"?Board():Board::from_fen(fen));std::vector<std::string> notation=!full?sans:std::vector<std::string>{};std::optional<Move> last;
+    for(size_t i=full?0:moves.size();i<next.size();i++){const auto& move=next[i];auto m=candidate.find(move);if(!m)throw std::runtime_error("Нелегальный ход сервера; нужна синхронизация");notation.push_back(candidate.san(*m));candidate.play(*m);last=m;}
     bool changed=next!=moves||!loaded;
     if(loaded&&next.size()==moves.size()+1&&std::equal(moves.begin(),moves.end(),next.begin()))last_animation=last;
     board=std::move(candidate);moves=std::move(next);sans=std::move(notation);initial_fen=fen;

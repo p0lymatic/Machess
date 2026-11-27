@@ -63,7 +63,7 @@ App::App(bool smoke,std::string screenshots,std::string token_file):smoke_(smoke
     client_.on_change=[this]{
         if(online_){if(client_.game.last_animation){auto m=*client_.game.last_animation;char p=client_.game.board.at(m.to);if(m.promotion)p=client_.game.board.white()?'p':'P';animation_.start(m,p,monotonic_ms(),config_.duration,config_.motion);last_=m;client_.game.last_animation.reset();}
             if(!client_.pending_move.empty())selected_=-1;}
-        update();if(lobby_status_)gtk_label_set_text(GTK_LABEL(lobby_status_),client_.message.c_str());
+        update();gtk_widget_set_tooltip_text(canvas_,online_?client_.message.c_str():nullptr);if(lobby_status_)gtk_label_set_text(GTK_LABEL(lobby_status_),client_.message.c_str());
         if(lobby_){std::string signature=client_.account_id+client_.outgoing_challenge;for(auto& kv:client_.events.games)signature+=kv.first+kv.second.opponent;for(auto& kv:client_.events.challenges)signature+=kv.first;if(signature!=lobby_signature_){lobby_signature_=signature;rebuild_lobby();}}};
     gtk_widget_show_all(window_);gtk_widget_grab_focus(canvas_);timer_=g_timeout_add(16,tick,this);
     if(smoke_)g_timeout_add_seconds(30,+[](gpointer p)->gboolean{auto a=static_cast<App*>(p);a->smoke_result_=1;std::cerr<<"smoke timeout\n";gtk_main_quit();return FALSE;},this);
@@ -132,7 +132,8 @@ void App::draw(cairo_t* cr,int w,int h){
     else if(online_){status=!client_.game.live()&&loaded?"Партия завершена":!client_.pending_move.empty()?"Ход отправлен":client_.game_ready?(b.white()==client_.own_white()?"Ваш ход":"Ход соперника"):"Переподключение…";}
     else status=local_finished_?"Ничья":b.outcome().empty()?(b.white()?"Ход белых":"Ход чёрных"):b.outcome();
     text(cr,status,right,by_+size-61,16,config_.accent,right_width);
-    if(!sans.empty())text(cr,sans.back(),right,by_+size-32,20,"#cccccc",right_width);
+    if(online_&&!client_.message.empty())text(cr,client_.message,right,by_+size-32,14,"#cccccc",right_width);
+    else if(!sans.empty())text(cr,sans.back(),right,by_+size-32,20,"#cccccc",right_width);
     if(online_&&!client_.game_ready)text(cr,client_.message,bx_,h-17,12,"#aaaaaa",size);
 }
 gboolean App::expose(GtkWidget* w,GdkEventExpose*,gpointer p){auto a=static_cast<App*>(p);auto cr=gdk_cairo_create(w->window);a->draw(cr,w->allocation.width,w->allocation.height);cairo_destroy(cr);return FALSE;}
@@ -165,6 +166,19 @@ void App::update(){if(!window_)return;if(title_)gtk_label_set_text(GTK_LABEL(tit
 void App::local_game(){client_.close_game();online_=false;local_=Board();local_sans_.clear();last_.reset();animation_.finish();local_finished_=false;selected_=-1;message_.clear();move_scroll_=0;update();}
 void App::report(const std::string& s){message_=s;update();}
 bool App::confirm(const std::string& s){auto d=gtk_message_dialog_new(GTK_WINDOW(window_),GTK_DIALOG_MODAL,GTK_MESSAGE_QUESTION,GTK_BUTTONS_NONE,"%s",s.c_str());gtk_dialog_add_buttons(GTK_DIALOG(d),"Отмена",GTK_RESPONSE_CANCEL,"Подтвердить",GTK_RESPONSE_OK,nullptr);int r=gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);return r==GTK_RESPONSE_OK;}
+void App::present_panel(GtkWidget* widget){
+    gtk_widget_show_all(widget);
+    if(config_.motion=="off"||!gdk_screen_is_composited(gtk_widget_get_screen(widget)))return;
+    struct Fade{GWeakRef window;int64_t start;};
+    auto fade=new Fade;g_weak_ref_init(&fade->window,G_OBJECT(widget));fade->start=monotonic_ms();
+    gtk_window_set_opacity(GTK_WINDOW(widget),.4);
+    g_timeout_add_full(G_PRIORITY_DEFAULT,16,+[](gpointer data)->gboolean{
+        auto f=static_cast<Fade*>(data);auto object=g_weak_ref_get(&f->window);if(!object)return FALSE;
+        double t=std::clamp(double(monotonic_ms()-f->start)/160,0.,1.);
+        gtk_window_set_opacity(GTK_WINDOW(object),.4+.6*(1-std::pow(1-t,3)));
+        bool visible=gtk_widget_get_visible(GTK_WIDGET(object));g_object_unref(object);return visible&&t<1;
+    },fade,+[](gpointer data){auto f=static_cast<Fade*>(data);g_weak_ref_clear(&f->window);delete f;});
+}
 void App::show_menu(GtkWidget* anchor){
     auto d=gtk_dialog_new_with_buttons("Machess",GTK_WINDOW(window_),GTK_DIALOG_DESTROY_WITH_PARENT,"Закрыть",GTK_RESPONSE_CLOSE,nullptr);gtk_window_set_default_size(GTK_WINDOW(d),340,-1);auto box=GTK_DIALOG(d)->vbox;gtk_container_set_border_width(GTK_CONTAINER(box),10);gtk_box_set_spacing(GTK_BOX(box),6);
     auto add=[&](const char* s,std::function<void()> f){pack(box,action(s,[d,f]{gtk_widget_destroy(d);f();}));};
@@ -176,14 +190,14 @@ void App::show_menu(GtkWidget* anchor){
         add("Сдаться",[this]{if(confirm("Сдаться в этой партии?"))client_.game_action("resign");});
     }else if(!online_&&!local_finished_&&local_.claimable_draw())add("Заявить ничью",[this]{local_finished_=true;update();});
     add("О программе",[this]{auto d=gtk_message_dialog_new(GTK_WINDOW(window_),GTK_DIALOG_MODAL,GTK_MESSAGE_INFO,GTK_BUTTONS_CLOSE,"Machess 0.1\nMaemo Leste · Lichess Board API\nMIT · Фигуры Colin M. L. Burnett (BSD)\nБез гарантий. См. THIRD_PARTY.md");gtk_dialog_run(GTK_DIALOG(d));gtk_widget_destroy(d);});
-    g_signal_connect_swapped(d,"response",G_CALLBACK(gtk_widget_destroy),d);panel_started_=monotonic_ms();gtk_widget_show_all(d);(void)anchor;
+    g_signal_connect_swapped(d,"response",G_CALLBACK(gtk_widget_destroy),d);present_panel(d);(void)anchor;
 }
 void App::profile(bool white){
     auto name=online_?(white?client_.game.white_name:client_.game.black_name):(white?"Белые":"Чёрные");
     auto d=gtk_dialog_new_with_buttons(name.c_str(),GTK_WINDOW(window_),GTK_DIALOG_DESTROY_WITH_PARENT,"Закрыть",GTK_RESPONSE_CLOSE,nullptr);gtk_container_set_border_width(GTK_CONTAINER(GTK_DIALOG(d)->vbox),18);
     pack(GTK_DIALOG(d)->vbox,label(name));pack(GTK_DIALOG(d)->vbox,label(white?"Белые фигуры":"Чёрные фигуры"));
     if(online_){auto id=white?client_.game.white_id:client_.game.black_id;if(valid_id(id))pack(GTK_DIALOG(d)->vbox,action("Профиль Lichess",[this,id]{GError* e=nullptr;gtk_show_uri(gtk_widget_get_screen(window_),("https://lichess.org/@/"+urlencode(id)).c_str(),GDK_CURRENT_TIME,&e);if(e){g_error_free(e);report("Не удалось открыть браузер");}}));}
-    g_signal_connect_swapped(d,"response",G_CALLBACK(gtk_widget_destroy),d);panel_started_=monotonic_ms();gtk_widget_show_all(d);
+    g_signal_connect_swapped(d,"response",G_CALLBACK(gtk_widget_destroy),d);present_panel(d);
 }
 void App::save_config(){try{config_.save(config_path_);}catch(const std::exception&e){report(e.what());}if(preview_)gtk_widget_queue_draw(preview_);update();}
 void App::show_appearance(){
@@ -221,7 +235,7 @@ void App::show_appearance(){
     g_signal_connect(duration,"changed",G_CALLBACK(+[](GtkComboBox* w,gpointer p){auto a=static_cast<App*>(p);int i=gtk_combo_box_get_active(w);if(i>=0&&i<4){a->config_.duration=(i==0?240:i==1?300:i==2?320:360);a->save_config();}}),this);
     g_signal_connect_swapped(appearance_,"response",G_CALLBACK(gtk_widget_destroy),appearance_);
     g_signal_connect(appearance_,"destroy",G_CALLBACK(+[](GtkWidget*,gpointer p){auto a=static_cast<App*>(p);a->preview_=nullptr;a->appearance_=nullptr;a->preview_animation_.finish();a->save_config();}),this);
-    panel_started_=monotonic_ms();gtk_widget_show_all(appearance_);
+    present_panel(appearance_);
 }
 void App::login_file(){
     auto dialog=gtk_file_chooser_dialog_new("Личный файл токена (0600)",GTK_WINDOW(lobby_?lobby_:window_),GTK_FILE_CHOOSER_ACTION_OPEN,"Отмена",GTK_RESPONSE_CANCEL,"Открыть",GTK_RESPONSE_ACCEPT,nullptr);
@@ -251,10 +265,10 @@ void App::show_lobby(){
     auto scrolled=gtk_scrolled_window_new(nullptr,nullptr);gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);pack(box,scrolled,true);
     lobby_box_=gtk_vbox_new(FALSE,8);gtk_scrolled_window_add_with_viewport(GTK_SCROLLED_WINDOW(scrolled),lobby_box_);rebuild_lobby();
     auto actions=gtk_hbox_new(TRUE,8);pack(actions,action("Обновить",[this]{client_.refresh_games();rebuild_lobby();}),true);pack(actions,action("Отменить запрос",[this]{client_.cancel_request();}),true);pack(box,actions);
-    g_signal_connect_swapped(lobby_,"response",G_CALLBACK(gtk_widget_destroy),lobby_);g_signal_connect(lobby_,"destroy",G_CALLBACK(+[](GtkWidget*,gpointer p){auto a=static_cast<App*>(p);a->lobby_=a->lobby_box_=a->lobby_status_=nullptr;}),this);panel_started_=monotonic_ms();gtk_widget_show_all(lobby_);
+    g_signal_connect_swapped(lobby_,"response",G_CALLBACK(gtk_widget_destroy),lobby_);g_signal_connect(lobby_,"destroy",G_CALLBACK(+[](GtkWidget*,gpointer p){auto a=static_cast<App*>(p);a->lobby_=a->lobby_box_=a->lobby_status_=nullptr;}),this);present_panel(lobby_);
 }
 gboolean App::tick(gpointer p){
-    auto a=static_cast<App*>(p);try{a->client_.tick();if(a->animation_.active(monotonic_ms())||a->online_&&monotonic_ms()%256<20)gtk_widget_queue_draw(a->canvas_);if(a->preview_&&a->preview_animation_.active(monotonic_ms()))gtk_widget_queue_draw(a->preview_);
+    auto a=static_cast<App*>(p);try{a->client_.tick();if(a->animation_.active(monotonic_ms())||(a->online_&&monotonic_ms()%256<20))gtk_widget_queue_draw(a->canvas_);if(a->preview_&&a->preview_animation_.active(monotonic_ms()))gtk_widget_queue_draw(a->preview_);
         // Queue the exact settled frame once; logical moves are already committed.
         if(a->animation_.enabled&&!a->animation_.active(monotonic_ms())){a->animation_.finish();gtk_widget_queue_draw(a->canvas_);}if(a->preview_&&a->preview_animation_.enabled&&!a->preview_animation_.active(monotonic_ms())){a->preview_animation_.finish();gtk_widget_queue_draw(a->preview_);}
         if(a->smoke_)a->smoke_tick();
@@ -272,7 +286,7 @@ void App::smoke_tick(){
     auto check=[](bool value,const char* what){if(!value)throw std::runtime_error(what);};
     static const char* opening[]={"e2e4","e7e5","g1f3","b8c6","f1b5","a7a6"};
     if(smoke_step_==0){config_=Config();local_game();check(window_->allocation.width==800&&window_->allocation.height==480,"window target 800x480");capture(window_,"native-start.png");std::cout<<"native GTK2 content 800x480; cached SVG assets="<<assets_.size()<<'\n';}
-    else if(smoke_step_>=1&&smoke_step_<=6){std::string u=opening[smoke_step_-1];smoke_click(u.substr(0,2));check(selected_==square(u.substr(0,2)),"two-click selection");smoke_click(u.substr(2,2));check(local_sans_.size()==size_t(smoke_step_),"legal move committed exactly once");}
+    else if(smoke_step_>=1&&smoke_step_<=6){std::string u=opening[smoke_step_-1];smoke_click(u.substr(0,2));check(selected_==square(u.substr(0,2)),"two-click selection");smoke_click(u.substr(2,2));check(local_sans_.size()==size_t(smoke_step_),"legal move committed exactly once");if(smoke_step_==1)g_timeout_add(110,+[](gpointer p)->gboolean{auto a=static_cast<App*>(p);a->capture(a->window_,"native-motion.png");return FALSE;},this);}
     else if(smoke_step_==7){capture(window_,"native-game.png");check(cell_==50&&bx_==200,"centered 400px board");smoke_click("b5");capture(window_,"native-selection.png");smoke_click("b5");check(selected_==-1,"deselect");smoke_click("b5");smoke_click("b4");check(local_sans_.size()==6,"illegal move rejected");}
     else if(smoke_step_==8){selected_=-1;animation_.finish();flipped_=true;update();capture(window_,"native-flipped.png");flipped_=false;show_appearance();}
     else if(smoke_step_==9){check(appearance_!=nullptr,"native appearance dialog");capture(appearance_,"native-appearance.png");gtk_widget_destroy(appearance_);config_.pieces="geometric";config_.board="wood";config_.light="#dfc7a1";config_.dark="#896448";save_config();capture(window_,"native-wood.png");}

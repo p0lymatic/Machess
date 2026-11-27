@@ -50,7 +50,12 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 for _ in range(25): time.sleep(.2);self.chunk('\n')
             self.end_stream();return
-        if self.path=='/slow': time.sleep(1); self.answer(200,'{}')
+        if self.path=='/large':
+            self.send_response(200);self.send_header('Content-Length','5000000');self.end_headers()
+            try:
+                for _ in range(50): self.wfile.write(b'x'*100000);self.wfile.flush();time.sleep(.005)
+            except (BrokenPipeError, ConnectionResetError): pass
+        elif self.path=='/slow': time.sleep(1); self.answer(200,'{}')
         elif self.path=='/rate': self.answer(429,'{}',{'Retry-After':'65'})
         elif self.path=='/stream':
             body='\n{"type":"gameStart"}\r\n\n{"type":"gameFinish"}\n'.encode()

@@ -17,6 +17,7 @@ public:
     int64_t number(const char* k,int64_t fallback=0)const;
     bool boolean(const char* k,bool fallback=false)const;
     bool has(const char* k)const;
+    bool is_string(const char* k)const;
     std::vector<Json> array(const char* k)const;
 };
 class Ndjson {

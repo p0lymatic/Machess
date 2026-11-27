@@ -22,6 +22,7 @@ int main(){try{
     CHECK(!g.reconcile(R"({"type":"chatLine","text":"anything"})",2400));
     g.reconcile(R"({"type":"gameState","moves":"e2e4 e7e5 g1f3","status":"resign","winner":"white","wtime":898000,"btime":898000})",2500);CHECK(!g.live()&&!g.clock.running);
     bad=false;try{g.reconcile(R"({"type":"gameFull","id":"other","variant":{"key":"standard"},"state":{"moves":""}})",2600);}catch(...){bad=true;}CHECK(bad);
+    bad=false;try{Game malformed;malformed.reconcile(R"({"type":"gameFull","id":"abc12345","variant":{"key":"standard"},"state":{"moves":null}})",2700);}catch(...){bad=true;}CHECK(bad);
     Events events;events.consume(R"({"type":"gameStart","game":{"id":"abc12345","color":"white"}})");events.consume(R"({"type":"gameStart","game":{"id":"abc12345"}})");CHECK(events.games.size()==1);
     events.consume(R"({"type":"challenge","challenge":{"id":"xyz12345","challenger":{"name":"Other"},"destUser":{"id":"me"},"variant":{"key":"standard"},"speed":"rapid","status":"created"}})");CHECK(events.challenges.size()==1);
     events.consume(R"({"type":"challengeCanceled","challenge":{"id":"xyz12345"}})");CHECK(events.challenges.empty());
