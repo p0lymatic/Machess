@@ -97,3 +97,77 @@ https://github.com/maemo-leste/hildon/blob/master/debian/control .
 без compositor и в режиме off используются обычные нативные появления.
 Composited-переходы в Xvfb не проверены.
 reliability.log: 5 наборов OK, 0 failed; GTK smoke exit 0.
+
+## Финальные команды и свидетельства (28.11.2026)
+
+```sh
+scripts/container.sh scripts/build.sh
+scripts/container.sh scripts/smoke.sh
+scripts/container.sh scripts/package.sh
+scripts/verify-installed.sh
+# Не входит в обычные офлайн-тесты; один живой запрос без токена:
+scripts/container.sh build/online-probe
+```
+
+Финальная сборка и проверки: `artifacts/release-check.log`, exit 0,
+5/5 Meson suites OK, 0 failed. GTK smoke exit 0, в том числе настоящий клик
+кнопки меню, переход к оформлению, сигналы списков, сохранение и загрузка
+изменений, окно игрока. Клиентские HTTP-фикстуры проверяют draw/yes и resign,
+завершение партии серверным событием, остановку часов и запрет дальнейшего хода.
+Форматирование C++ приведено к .clang-format; проектные предупреждения
+misleading-indentation устранены. Остаются deprecation warnings заголовков
+GTK2 и совместимого с Leste вызова librsvg.
+
+| Артефакт | Содержимое |
+| --- | --- |
+| `build/machess` | Выполненный desktop GTK2 бинарник |
+| `artifacts/machess_0.1.0_amd64.deb` | Собранный и установленный desktop пакет |
+| `artifacts/native-game.png` | Нативное окно 800×480, доска 400×400 |
+| `artifacts/native-motion.png` | Кадр движения реальной Cairo-доски |
+| `artifacts/native-selection.png`, `native-flipped.png` | Выбор и переворот |
+| `artifacts/native-wood.png`, `native-tournament.png` | Другие фигуры и поверхности |
+| `artifacts/native-appearance.png`, `native-menu.png`, `native-profile.png` | Нативные диалоги |
+| `artifacts/native-login.png`, `native-resized.png` | Вход без токена, размер 680×420 |
+| `artifacts/installed-native-game.png` | Запуск из установленного .deb без исходников |
+| `artifacts/installed-smoke.log` | dpkg install + весь GTK smoke, exit 0 |
+| `artifacts/package.log` | Сборка, пять тестов и живой HTTP 401 без токена |
+
+Сборочные продукты, снимки, логи и зависимости не включены в Git.
+LICENSE побайтно совпадает с исходным коммитом. Remote history/config сохранены.
+Push, создание репозиториев, а также изменения хостовых пакетов/сервисов/
+аутентификации не выполнялись. Установленные build dependencies находятся
+только в Docker image; процесс ограничен 2 CPU, 2GiB, без дополнительного swap.
+
+## Непроверенные области и ограничения MVP
+
+- На настоящем Maemo Leste/Hildon/ARM не собиралось и не запускалось.
+  `hildon=auto` использует Hildon, когда он установлен; `-Dhildon=enabled`
+  требует его при сборке. Нативные HildonProgram/Window/AppMenu предусмотрены.
+  Путь debhelper в `debian/` и cross/target build не выдаются за проверенные.
+- Авторизованная игра, настоящие вызовы, ничья/сдача, reconnect и часы на
+  Lichess с пользовательским аккаунтом не упражнялись: токен не предоставлялся.
+  Их выполненные проверки используют явно обозначенный localhost HTTP fixture.
+  Единственный живой online flow: TLS GET /api/account → HTTP 401 без токена.
+- OAuth PKCE отсутствует. Реализован разрешённый альтернативный вход через
+  принадлежащий пользователю обычный файл без symlink и с закрытыми правами.
+  Токен хранится в памяти сессии, не записывается конфигурацией и не журналируется.
+- Создание вызова: обычные шахматы, 15+10, без рейтинга. Входящие рапид и
+  классические обычные вызовы принимаются из списка. Сайтовые пулы и варианты
+  Chess960 не реализованы. Локальная игра — без часов, что явно указано в UI.
+- Compositor-only fade окон предусмотрен, но Xvfb не проверяет compositing,
+  тактильные ощущения, производительность и системную тему реального устройства.
+- CI не запускался. Публикацию двух remotes выполняет родитель после review.
+
+## Последовательность завершённых коммитов
+
+1. `798c2f0` — baseline: утверждённый дизайн, инструкции, изолированная сборка.
+2. `bc95b19` — легальные шахматы, perft и специальные правила.
+3. `951195a` — проверяемые настройки, анимация, монотонные часы.
+4. `358339d` — NDJSON, согласование событий, curl multi и отмена.
+5. `5d3f5e0` — Board account/games/moves/challenges, reconnect.
+6. `ced2935` — GTK2 UI, оформление, кэш SVG, нативный smoke.
+7. `ebfbffd` — desktop/deb, установленный UI и живой TLS 401.
+8. `3ad5243` — строгий JSON, полный предел ответа, heartbeat/reconnect.
+9. `dc1054f` — читаемый C++, проверки меню/настроек/терминальных действий.
+10. Финальный documentation/build-handoff commit — README, воспроизводимая
+    проверка установленного пакета, сериализация bootstrap, этот отчёт.

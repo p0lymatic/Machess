@@ -1,4 +1,4 @@
-machess (0.1.0) unstable; urgency=medium
+machess (0.1.0-1) unstable; urgency=medium
 
   * Initial native GTK2/Hildon MVP.
 
