@@ -1,0 +1,2 @@
+option('hildon', type: 'feature', value: 'auto', description: 'Use native Maemo Leste Hildon when available')
+option('tests', type: 'boolean', value: true)
