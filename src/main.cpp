@@ -2,11 +2,13 @@
 #include <iostream>
 int main(int argc, char **argv) {
     bool smoke = false;
-    std::string screenshots = "artifacts", token;
+    std::string screenshots = "artifacts", token, offline_smoke, smoke_state;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--smoke-test")
             smoke = true;
+        else if (a.rfind("--offline-smoke=", 0) == 0) offline_smoke = a.substr(16);
+        else if (a.rfind("--smoke-state-dir=", 0) == 0) smoke_state = a.substr(18);
         else if (a.rfind("--screenshot-dir=", 0) == 0)
             screenshots = a.substr(17);
         else if (a.rfind("--token-file=", 0) == 0)
@@ -21,7 +23,7 @@ int main(int argc, char **argv) {
     }
     gtk_init(&argc, &argv);
     try {
-        machess::App app(smoke, screenshots, token);
+        machess::App app(smoke, screenshots, token, offline_smoke, smoke_state);
         return app.run();
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

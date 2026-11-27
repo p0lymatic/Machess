@@ -10,6 +10,8 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <csignal>
+#include <unistd.h>
 namespace machess {
 namespace {
 void color(cairo_t *cr, const std::string &hex, double alpha = 1) {
@@ -65,9 +67,29 @@ GtkWidget *App::action(const char *name, std::function<void()> callback) {
         GConnectFlags(0));
     return w;
 }
-App::App(bool smoke, std::string screenshots, std::string token_file)
-    : smoke_(smoke), screenshot_dir_(std::move(screenshots)) {
+App::App(bool smoke, std::string screenshots, std::string token_file,
+         std::string offline_smoke, std::string smoke_state)
+    : offline_smoke_(std::move(offline_smoke)), smoke_(smoke || !offline_smoke_.empty()), screenshot_dir_(std::move(screenshots)) {
     config_path_ = std::string(g_get_user_config_dir()) + "/machess/appearance.ini";
+    std::string state;
+    if (smoke_) {
+        if (smoke_state.empty()) {
+            auto tmp = g_dir_make_tmp("machess-ui-XXXXXX", nullptr);
+            if (!tmp) throw std::runtime_error("Не удалось создать тестовый каталог");
+            smoke_state = tmp; g_free(tmp);
+        }
+        state = smoke_state + "/state";
+        config_path_ = smoke_state + "/appearance.ini";
+    } else {
+        auto xdg = g_getenv("XDG_STATE_HOME");
+        state = (xdg && *xdg ? std::string(xdg) : std::string(g_get_home_dir()) + "/.local/state") + "/machess";
+    }
+    store_ = std::make_unique<SessionStore>(state);
+    offline_ = std::make_unique<Offline>(*store_);
+    flipped_ = offline_->record().flipped;
+    online_ = offline_->record().mode == "online";
+    if (!offline_->error.empty()) message_ = offline_->error;
+    else if (offline_->record().mode == "online") message_ = "Войдите в Lichess для продолжения";
     config_ = Config::load(config_path_);
     std::string base = MACHESS_DATA_DIR;
     if (!g_file_test((base + "/pieces/classic-wp.svg").c_str(), G_FILE_TEST_EXISTS))
@@ -124,13 +146,12 @@ App::App(bool smoke, std::string screenshots, std::string token_file)
     auto native_menu = hildon_app_menu_new();
     for (auto item : std::vector<std::pair<const char *, std::function<void()>>>{
              {"Локальная партия", [this] { local_game(); }},
+             {"С компьютером", [this] { bot_dialog(); }},
              {"Lichess", [this] { show_lobby(); }},
              {"Оформление", [this] { show_appearance(); }},
              {"Перевернуть",
               [this] {
-                  animation_.finish();
-                  flipped_ = !flipped_;
-                  update();
+                  flip_board();
               }},
              {"Действия", [this] { show_menu(nullptr); }}})
         hildon_app_menu_append(native_menu, GTK_BUTTON(action(item.first, item.second)));
@@ -201,6 +222,11 @@ App::App(bool smoke, std::string screenshots, std::string token_file)
             }
         }
     };
+    if (!offline_->record().moves.empty()) {
+        auto u = offline_->record().moves.back();
+        last_ = Move{square(u.substr(0, 2)), square(u.substr(2, 2)), u.size() == 5 ? u[4] : char(0)};
+    }
+    update();
     gtk_widget_show_all(window_);
     gtk_widget_grab_focus(canvas_);
     timer_ = g_timeout_add(16, tick, this);
@@ -224,6 +250,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file)
     }
 }
 App::~App() {
+    offline_->pause();
     client_.on_change = {};
     if (timer_)
         g_source_remove(timer_);
@@ -377,13 +404,13 @@ void App::draw(cairo_t *cr, int w, int h) {
     bool topwhite = flipped_, bottomwhite = !flipped_;
     auto player = [&](bool white, double y) {
         std::string name = online_ ? (white ? client_.game.white_name : client_.game.black_name)
-                                   : (white ? "Белые" : "Чёрные");
+                                   : offline_->record().mode == "bot" ? (white == offline_->record().human_white ? "Вы" : offline_->record().engine.profile == "maia1" ? "Maia1" : "Stockfish") : (white ? "Белые" : "Чёрные");
         text(cr, white ? "БЕЛЫЕ" : "ЧЁРНЫЕ", left, y, 13, "#aaaaaa", side);
         rect(cr, left, y + 30, 38, 38, config_.accent, .18);
         text(cr, name.empty() ? "?" : name.substr(0, g_utf8_next_char(name.c_str()) - name.c_str()),
              left + 10, y + 32, 26, config_.accent, 32);
         text(cr, name, left + 48, y + 28, 22, "#eeeeee", side - 45);
-        text(cr, online_ ? "Lichess" : "За устройством", left, y + 79, 16, "#aaaaaa", side);
+        text(cr, online_ ? "Lichess" : offline_->record().mode == "bot" && white != offline_->record().human_white ? "На устройстве" : "За устройством", left, y + 79, 16, "#aaaaaa", side);
         if (online_ && loaded)
             text(cr, clock_text(client_.game.clock.remaining(white, monotonic_ms())), left, y + 113,
                  40, b.white() == white ? config_.accent : "#eeeeee", side);
@@ -394,8 +421,8 @@ void App::draw(cairo_t *cr, int w, int h) {
     rect(cr, left, by_ + size * .50, side + 8, 1, "#363636");
     player(bottomwhite, by_ + size * .55);
     text(cr, "ПАРТИЯ", right, top, 13, "#aaaaaa", right_width);
-    text(cr, online_ ? "Lichess" : "Локально", right, top + 27, 23, "#eeeeee", right_width);
-    text(cr, online_ ? "Board API" : "Два игрока", right, top + 59, 19, "#cccccc", right_width);
+    text(cr, online_ ? "Lichess" : offline_->record().mode == "bot" ? "Компьютер" : "Локально", right, top + 27, 23, "#eeeeee", right_width);
+    text(cr, online_ ? "Board API" : offline_->record().mode == "bot" ? (offline_->record().engine.profile == "maia1" ? "Maia1 · CPU" : "Уровень " + std::to_string(offline_->record().engine.level)) : "Два игрока", right, top + 59, 19, "#cccccc", right_width);
     if (online_)
         text(cr, client_.game_ready ? "Синхронизировано" : "Подключение…", right, top + 89, 14,
              config_.accent, right_width);
@@ -423,9 +450,11 @@ void App::draw(cairo_t *cr, int w, int h) {
                      ? (b.white() == client_.own_white() ? "Ваш ход" : "Ход соперника")
                      : "Переподключение…";
     } else
-        status = local_finished_       ? "Ничья"
-                 : b.outcome().empty() ? (b.white() ? "Ход белых" : "Ход чёрных")
-                                       : b.outcome();
+        status = offline_->record().terminal == "resigned" ? "Вы сдались"
+                 : offline_->record().terminal == "draw" ? "Ничья"
+                 : !b.outcome().empty() ? b.outcome()
+                 : offline_->record().mode == "bot" ? (offline_->bot_turn() ? "Компьютер думает…" : "Ваш ход")
+                 : (b.white() ? "Ход белых" : "Ход чёрных");
     text(cr, status, right, by_ + size - 61, 16, config_.accent, right_width);
     if (online_ && !client_.message.empty())
         text(cr, client_.message, right, by_ + size - 32, 14, "#cccccc", right_width);
@@ -459,8 +488,7 @@ gboolean App::button(GtkWidget *, GdkEventButton *e, gpointer p) {
     return TRUE;
 }
 void App::click(int sq) {
-    if ((online_ && !client_.can_play()) ||
-        (!online_ && (local_finished_ || !local_.outcome().empty())))
+    if ((online_ && !client_.can_play()) || (!online_ && !offline_->can_human()))
         return;
     auto &b = board();
     char p = b.at(sq);
@@ -508,37 +536,108 @@ void App::handle_move(Move m) {
         update();
         return;
     }
-    char p = local_.at(m.from);
-    auto san = local_.san(m);
-    if (!local_.play(m))
+    if (!offline_->human_move(m.uci())) {
+        report(offline_->error.empty() ? "Ход недоступен" : offline_->error);
         return;
-    local_sans_.push_back(san);
-    last_ = m;
-    animation_.start(m, p, monotonic_ms(), config_.duration, config_.motion);
+    }
+    offline_changed();
+}
+void App::offline_changed() {
+    if (offline_->applied) {
+        auto m = *offline_->applied;
+        char p = offline_->board().at(m.to);
+        if (m.promotion) p = offline_->board().white() ? 'p' : 'P';
+        last_ = m;
+        animation_.start(m, p, monotonic_ms(), config_.duration, config_.motion);
+        offline_->applied.reset();
+        selected_ = -1;
+        move_scroll_ = 0;
+    }
+    if (!offline_->error.empty()) message_ = offline_->error;
     update();
 }
 void App::update() {
-    if (!window_)
-        return;
-    if (title_)
-        gtk_label_set_text(GTK_LABEL(title_),
-                           online_ ? "Machess · Lichess" : "Machess · Локальная партия");
-    gtk_window_set_title(GTK_WINDOW(window_),
-                         online_ ? "Machess · Lichess" : "Machess · Локальная партия");
+    if (!window_) return;
+    const char* title = online_ ? "Machess · Lichess" : offline_->record().mode == "bot" ? "Machess · С компьютером" : "Machess · Локальная партия";
+    if (title_) gtk_label_set_text(GTK_LABEL(title_), title);
+    gtk_window_set_title(GTK_WINDOW(window_), title);
+    gtk_widget_set_tooltip_text(canvas_, message_.empty() ? nullptr : message_.c_str());
     gtk_widget_queue_draw(canvas_);
 }
 void App::local_game() {
-    client_.close_game();
-    online_ = false;
-    local_ = Board();
-    local_sans_.clear();
-    last_.reset();
-    animation_.finish();
-    local_finished_ = false;
-    selected_ = -1;
-    message_.clear();
-    move_scroll_ = 0;
-    update();
+    Session s; s.flipped = flipped_;
+    if (!offline_->replace(s)) {report(offline_->error); return;}
+    client_.close_game(); online_ = false;
+    last_.reset(); animation_.finish(); selected_ = -1;
+    message_.clear(); move_scroll_ = 0; update();
+}
+void App::flip_board() {
+    if (!offline_->flip(!flipped_)) {report(offline_->error);return;}
+    animation_.finish(); flipped_ = !flipped_; selected_ = -1; update();
+}
+bool App::open_online(const std::string& id, const std::string& color) {
+    Session s; s.mode="online"; s.online_id=id; s.owner=client_.account_id; s.flipped=color=="black";
+    // The controller cancels/reaps UCI before any Board API game can be opened.
+    if (!offline_->replace(s)) {report(offline_->error);return false;}
+    online_=true; message_.clear();selected_=-1;last_.reset();animation_.finish();flipped_=s.flipped;
+    client_.open_game(id);update();return true;
+}
+
+void App::bot_dialog(bool configure) {
+    auto d = gtk_dialog_new_with_buttons(configure ? "Движок" : "С компьютером", GTK_WINDOW(window_),
+        GTK_DIALOG_DESTROY_WITH_PARENT, "Отмена", GTK_RESPONSE_CANCEL,
+        configure ? "Применить" : "Играть", GTK_RESPONSE_ACCEPT, nullptr);
+    gtk_window_set_default_size(GTK_WINDOW(d), 480, -1);
+    auto box = GTK_DIALOG(d)->vbox;
+    gtk_container_set_border_width(GTK_CONTAINER(box), 12);
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+    auto combo = [&](GtkWidget* parent, const char* name, const char* title, std::vector<const char*> options, int active) {
+        auto row = gtk_hbox_new(FALSE, 10);pack(row, label(title), true);
+        auto w = gtk_combo_box_new_text();gtk_widget_set_name(w, name);
+        for (auto v : options) gtk_combo_box_append_text(GTK_COMBO_BOX(w), v);
+        gtk_combo_box_set_active(GTK_COMBO_BOX(w), active);gtk_widget_set_size_request(w, 260, 40);
+        pack(row, w);pack(parent, row);return w;
+    };
+    auto color = combo(box, "bot-color", "Ваш цвет", {"Белые", "Чёрные"}, offline_->record().human_white ? 0 : 1);
+    gtk_widget_set_sensitive(color, !configure);
+    auto level = combo(box, "bot-level", "Уровень", {"1 · Начальный", "2 · Лёгкий", "3 · Умеренный", "4 · Средний", "5 · Сложный", "6 · Сильный", "7 · Очень сильный", "8 · Максимальный"}, offline_->record().engine.level - 1);
+    auto extra = gtk_expander_new("Движок");pack(box, extra);
+    auto settings = gtk_vbox_new(FALSE, 8);gtk_container_add(GTK_CONTAINER(extra), settings);
+    auto profile = combo(settings, "bot-profile", "Профиль", {"Stockfish", "Maia1 · не проверено"}, offline_->record().engine.profile == "maia1" ? 1 : 0);
+    auto file = [&](const char* title, const std::string& path) {
+        auto row = gtk_hbox_new(FALSE, 10);pack(row, label(title), true);
+        auto w = gtk_file_chooser_button_new(title, GTK_FILE_CHOOSER_ACTION_OPEN);
+        if (!path.empty()) gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(w), path.c_str());
+        gtk_widget_set_size_request(w, 260, 40);pack(row, w);pack(settings, row);return w;
+    };
+    auto exe = file("Исполняемый файл", offline_->record().engine.executable.empty() ? Uci::discover() : offline_->record().engine.executable);
+    auto weights = file("Веса Maia1", offline_->record().engine.weights);
+    struct Binding {App* app; GtkWidget *color, *level, *profile, *exe, *weights; bool configure;};
+    auto b = new Binding{this, color, level, profile, exe, weights, configure};
+    g_signal_connect_data(d, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer ptr) {
+        auto b = static_cast<Binding*>(ptr);auto a = b->app;
+        if (response == GTK_RESPONSE_ACCEPT) {
+            EngineSettings engine;
+            engine.level = gtk_combo_box_get_active(GTK_COMBO_BOX(b->level)) + 1;
+            engine.profile = gtk_combo_box_get_active(GTK_COMBO_BOX(b->profile)) == 1 ? "maia1" : "stockfish";
+            auto exe = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->exe));
+            auto weights = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->weights));
+            if (exe) {engine.executable = exe;g_free(exe);}
+            if (weights) {engine.weights = weights;g_free(weights);}
+            Session s; s.mode = "bot"; s.engine = engine;
+            s.human_white = gtk_combo_box_get_active(GTK_COMBO_BOX(b->color)) == 0;
+            s.flipped = !s.human_white;
+            bool ok = b->configure ? a->offline_->configure(engine) : a->offline_->replace(s);
+            if (ok) {
+                a->client_.close_game();a->online_ = false;a->message_.clear();a->selected_ = -1;
+                a->animation_.finish();a->flipped_ = a->offline_->record().flipped;
+                if (!b->configure) a->last_.reset();
+                a->update();
+            } else a->report(a->offline_->error);
+        }
+        gtk_widget_destroy(GTK_WIDGET(dialog));
+    }), b, +[](gpointer p, GClosure*) {delete static_cast<Binding*>(p);}, GConnectFlags(0));
+    present_panel(d);
 }
 void App::report(const std::string &s) {
     message_ = s;
@@ -600,13 +699,11 @@ void App::show_menu(GtkWidget *anchor) {
              }));
     };
     add("Новая локальная партия", [this] { local_game(); });
+    add("С компьютером", [this] { bot_dialog(); });
     add("Lichess", [this] { show_lobby(); });
     add("Оформление", [this] { show_appearance(); });
     add("Перевернуть доску", [this] {
-        animation_.finish();
-        flipped_ = !flipped_;
-        selected_ = -1;
-        update();
+        flip_board();
     });
     if (online_ && client_.game.live() && client_.game_ready && client_.participant()) {
         bool incoming = client_.own_white() ? client_.game.black_draw : client_.game.white_draw;
@@ -618,10 +715,23 @@ void App::show_menu(GtkWidget *anchor) {
             if (confirm("Сдаться в этой партии?"))
                 client_.game_action("resign");
         });
-    } else if (!online_ && !local_finished_ && local_.claimable_draw())
-        add("Заявить ничью", [this] {
-            local_finished_ = true;
-            update();
+    } else if (!online_ && offline_->record().terminal == "playing") {
+        if (offline_->board().claimable_draw())
+            add("Заявить ничью", [this] { offline_->finish("draw"); offline_changed(); });
+        if (offline_->record().mode == "bot" && offline_->board().outcome().empty()) {
+            add("Сдаться", [this] { if (confirm("Сдаться в этой партии?")) {offline_->finish("resigned");offline_changed();} });
+            add("Настроить движок", [this] { bot_dialog(true); });
+            if (!offline_->error.empty()) add("Повторить", [this] {offline_->retry();message_.clear();update();});
+            add("Продолжить вдвоём", [this] {
+                if (confirm("Продолжить эту партию вдвоём?")) {offline_->to_local();message_.clear();offline_changed();}
+            });
+        }
+    }
+    if (!offline_->record().online_id.empty())
+        add("Продолжить на Lichess", [this] {
+            if (client_.authenticated && client_.account_id == offline_->record().owner)
+                open_online(offline_->record().online_id, flipped_ ? "black" : "white");
+            else {report("Войдите в прежний аккаунт Lichess");show_lobby();}
         });
     add("О программе", [this] {
         auto d = gtk_message_dialog_new(
@@ -903,13 +1013,7 @@ void App::rebuild_lobby() {
             pack(lobby_box_,
                  action((summary.opponent.empty() ? summary.id : summary.opponent).c_str(),
                         [this, summary] {
-                            online_ = true;
-                            message_.clear();
-                            selected_ = -1;
-                            last_.reset();
-                            animation_.finish();
-                            client_.open_game(summary.id);
-                            flipped_ = summary.color == "black";
+                            if (!open_online(summary.id, summary.color)) return;
                             if (lobby_)
                                 gtk_widget_destroy(lobby_);
                             update();
@@ -937,9 +1041,9 @@ void App::rebuild_lobby() {
         if (!client_.outgoing_challenge.empty())
             pack(lobby_box_, action("Отменить вызов", [this] { client_.cancel_challenge(); }));
         pack(lobby_box_, action("Выйти из аккаунта", [this] {
-                 if (online_)
-                     local_game();
+                 offline_->pause();
                  client_.logout();
+                 message_ = "Войдите в Lichess для продолжения";update();
                  rebuild_lobby();
              }));
     } else {
@@ -963,6 +1067,7 @@ void App::rebuild_lobby() {
     gtk_widget_show_all(lobby_box_);
 }
 void App::show_lobby() {
+    offline_->pause();
     if (lobby_) {
         gtk_window_present(GTK_WINDOW(lobby_));
         return;
@@ -998,6 +1103,7 @@ void App::show_lobby() {
     g_signal_connect(lobby_, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer p) {
                          auto a = static_cast<App *>(p);
                          a->lobby_ = a->lobby_box_ = a->lobby_status_ = nullptr;
+                         if (!a->online_ && a->offline_->record().mode != "online") a->offline_->retry();
                      }),
                      this);
     present_panel(lobby_);
@@ -1006,6 +1112,12 @@ gboolean App::tick(gpointer p) {
     auto a = static_cast<App *>(p);
     try {
         a->client_.tick();
+        bool was_searching = a->offline_->engine_searching();
+        a->offline_->tick();
+        if (was_searching != a->offline_->engine_searching()) a->update();
+        if (!a->online_ && (a->offline_->applied || a->message_ != a->offline_->error)) {
+            if (!a->offline_->error.empty() || a->offline_->applied) a->offline_changed();
+        }
         if (a->animation_.active(monotonic_ms()) || (a->online_ && monotonic_ms() % 256 < 20))
             gtk_widget_queue_draw(a->canvas_);
         if (a->preview_ && a->preview_animation_.active(monotonic_ms()))
@@ -1020,8 +1132,8 @@ gboolean App::tick(gpointer p) {
             a->preview_animation_.finish();
             gtk_widget_queue_draw(a->preview_);
         }
-        if (a->smoke_)
-            a->smoke_tick();
+        if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
+        else if (a->smoke_) a->smoke_tick();
     } catch (const std::exception &e) {
         if (a->smoke_) {
             a->smoke_result_ = 1;
@@ -1059,6 +1171,80 @@ void App::smoke_click(const std::string &coordinate) {
     gtk_widget_event(canvas_, e);
     gdk_event_free(e);
 }
+void App::offline_smoke_tick() {
+    auto check = [](bool ok, const char* what) {if (!ok) throw std::runtime_error(what);};
+    auto done = [&] {
+        check(!offline_->engine_active() || offline_->record().mode == "bot", "engine offline boundary");
+        std::cout << "native offline " << offline_smoke_ << " OK plies=" << offline_->record().moves.size()
+                  << " FEN=" << offline_->board().fen() << std::endl;
+        gtk_widget_destroy(window_);
+    };
+    if (++smoke_wait_ < 18) return;
+    smoke_wait_ = 0;
+    if (offline_smoke_ == "setup" || offline_smoke_ == "thinking" || offline_smoke_ == "crash-thinking" || offline_smoke_ == "black") {
+        if (smoke_step_ == 0) {
+            check(offline_->record().moves.empty(), "smoke must start in isolated empty state");
+            bot_dialog();auto tops = gtk_window_list_toplevels();GtkWidget* dialog = nullptr;
+            for (auto t = tops; t; t = t->next) if (find_control(GTK_WIDGET(t->data), "bot-level")) {dialog = GTK_WIDGET(t->data);break;}
+            g_list_free(tops);check(dialog, "native bot dialog");
+            auto color = find_control(dialog, "bot-color"), level = find_control(dialog, "bot-level");
+            gtk_combo_box_set_active(GTK_COMBO_BOX(color), offline_smoke_ == "black" ? 1 : 0);
+            gtk_combo_box_set_active(GTK_COMBO_BOX(level), (offline_smoke_ == "thinking" || offline_smoke_ == "crash-thinking") ? 7 : 2);
+            capture(dialog, "native-bot-config.png");gtk_dialog_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+            check(offline_->record().mode == "bot", "native bot binding");
+            if (offline_smoke_ != "black") {
+                smoke_click("e2");smoke_click("e4");
+                check(offline_->record().moves.size() == 1, "human move durable before search");
+                check(store_->load()->moves == offline_->record().moves, "saved human move");
+            } else {smoke_click("e2");check(selected_ == -1, "human cannot move bot pieces");}
+            smoke_step_ = 1;
+        } else if (offline_smoke_ == "thinking" || offline_smoke_ == "crash-thinking") {
+            if (offline_->engine_searching()) {
+                check(store_->load()->moves.size() == 1, "thinking save contains no speculative move");
+                capture(window_, "native-bot-thinking.png");
+                if (offline_smoke_ == "crash-thinking") {
+                    std::cout << "native crash: human move durable, engine searching; SIGKILL without destructors" << std::endl;
+                    kill(getpid(), SIGKILL);
+                }
+                done();
+            }
+        } else if (offline_->record().moves.size() == (offline_smoke_ == "black" ? 1u : 2u)) {
+            check(offline_->error.empty(), "real Stockfish reply");
+            check(store_->load()->moves == offline_->record().moves, "saved real engine reply");
+            animation_.finish();capture(window_, "native-bot.png");done();
+        }
+    } else if (offline_smoke_ == "resume" || offline_smoke_ == "resume-thinking" || offline_smoke_ == "resume-crash" || offline_smoke_ == "resume-black") {
+        if (smoke_step_ == 0) {
+            size_t expected = offline_smoke_ == "resume" ? 2 : 1;
+            check(offline_->record().mode == "bot" && offline_->record().moves.size() == expected, "restored real history");
+            check(offline_->record().human_white == (offline_smoke_ != "resume-black"), "restored human side");
+            check(flipped_ == offline_->record().flipped, "restored orientation");
+            capture(window_, "native-bot-restored.png");
+            if (offline_smoke_ != "resume-thinking" && offline_smoke_ != "resume-crash") {
+                auto u = offline_->board().legal().front().uci();
+                smoke_click(u.substr(0, 2));smoke_click(u.substr(2, 2));
+                check(offline_->record().moves.size() == expected + 1, "native restored human input");
+            }
+            smoke_step_ = 1;
+        } else if (offline_->record().moves.size() == (offline_smoke_ == "resume" ? 4u : offline_smoke_ == "resume-black" ? 3u : 2u)) {
+            check(store_->load()->moves == offline_->record().moves, "restored game fresh reply saved");
+            animation_.finish();capture(window_, "native-bot-continued.png");done();
+        }
+    } else if (offline_smoke_ == "online") {
+        if (smoke_step_ == 0) {
+            Session s;s.mode = "bot";s.human_white = false;s.engine.level = 8;
+            check(offline_->replace(s), "online boundary initial bot");smoke_step_ = 1;
+        } else if (smoke_step_ == 1 && offline_->engine_searching()) {
+            check(open_online("abcd1234", "white"), "online switch saves metadata");smoke_step_ = 2;
+        } else if (smoke_step_ == 2) {
+            check(!offline_->engine_active() && offline_->record().moves.empty(), "online suppresses stale engine result");
+            check(client_.pending_move.empty(), "engine cannot submit Board move");
+            check(store_->load()->mode == "online", "online stores only reconnect identity");
+            capture(window_, "native-online-engine-stopped.png");done();
+        }
+    } else throw std::runtime_error("Unknown offline smoke stage");
+    if (!offline_->error.empty()) throw std::runtime_error(offline_->error);
+}
 void App::smoke_tick() {
     if (++smoke_wait_ < 28)
         return;
@@ -1080,7 +1266,7 @@ void App::smoke_tick() {
         smoke_click(u.substr(0, 2));
         check(selected_ == square(u.substr(0, 2)), "two-click selection");
         smoke_click(u.substr(2, 2));
-        check(local_sans_.size() == size_t(smoke_step_), "legal move committed exactly once");
+        check(offline_->sans().size() == size_t(smoke_step_), "legal move committed exactly once");
         if (smoke_step_ == 1)
             g_timeout_add(
                 110,
@@ -1099,7 +1285,7 @@ void App::smoke_tick() {
         check(selected_ == -1, "deselect");
         smoke_click("b5");
         smoke_click("b4");
-        check(local_sans_.size() == 6, "illegal move rejected");
+        check(offline_->sans().size() == 6, "illegal move rejected");
     } else if (smoke_step_ == 8) {
         selected_ = -1;
         animation_.finish();
@@ -1156,8 +1342,8 @@ void App::smoke_tick() {
         gtk_window_resize(GTK_WINDOW(window_), 800, 480);
         config_ = Config();
         save_config();
-        local_ = Board::from_fen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1");
-        local_sans_.clear();
+        Session special; special.start_fen = "4k3/P7/8/8/8/8/8/4K3 w - - 0 1";
+        check(offline_->replace(special), "promotion session persisted");
         last_.reset();
         update();
     } else if (smoke_step_ == 12) {
@@ -1179,13 +1365,13 @@ void App::smoke_tick() {
             this);
         smoke_click("a7");
         smoke_click("a8");
-        check(local_.at(56) == 'N', "native promotion picker underpromotion");
+        check(offline_->board().at(56) == 'N', "native promotion picker underpromotion");
         local_game();
         smoke_click("e2");
         smoke_click("e4");
         smoke_click("e7");
         smoke_click("e5");
-        check(local_sans_.size() == 2 && animation_.move.from == 52,
+        check(offline_->sans().size() == 2 && animation_.move.from == 52,
               "animation interruption no duplicate commit");
     } else if (smoke_step_ == 13) {
         show_lobby();

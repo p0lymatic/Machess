@@ -229,3 +229,35 @@ movetime/depth/nodes и отвергает неизвестные/дублиро
 PR_SET_PDEATHSIG завершает движок и при аварийной гибели родителя.
 Maia1 проверен только протокольной фикстурой: локальный путь весов, CPU blas,
 go nodes 1 и отказ при отсутствии весов. Это не проверка настоящей Maia.
+
+### Нативный офлайн UI и реальный движок
+
+`src/ui.cpp`: нативный диалог «С компьютером», цвет и восемь уровней;
+необязательные выбор executable/весов и профиль Maia1 вынесены в раскрываемый
+раздел. Все ответы используют прежний путь Animation и кеш 36 SVG. На обычном
+старте сеанс восстанавливается сразу; интерфейс не выдаёт online resume за
+локальную партию. Вход в Lichess приостанавливает UCI; открытие online-партии
+сначала durable-сохраняет ID/owner и инвалидирует процесс движка.
+
+`scripts/offline-verify.sh`: выполнен с --network=none, 2 CPU/2 GiB,
+Ninja -j2; exit 0. `artifacts/offline-final-build.log`: 9 suites PASS,
+включая исходные 5. `offline-stockfish.log`: настоящий Stockfish 15.1,
+16 сценариев (уровни 1–8 × human white/black), несколько легальных ответов
+и restore после человеческого хода; exit 0. Измеренный ru_maxrss дочернего
+процесса в последнем запуске 136180 KiB (~133 MiB), включая NNUE. Это desktop
+amd64, не обещание расхода или скорости на ARM/N900; Hash=16 MiB — лишь кеш.
+
+`offline-baseline.log`: прежний нативный GTK smoke PASS, снимки вынесены в
+`artifacts/offline-baseline/`, исходные baseline-артефакты не заменены.
+`offline-native.log`: отдельные реальные GTK-процессы setup/close/relaunch,
+ход человека и ответ Stockfish, восстановление с ходом бота, игра чёрными,
+переход online без engine submit — PASS. Дополнительно процесс GTK получает
+SIGKILL прямо во время реального поиска (ожидаемый exit 137), новый процесс
+восстанавливает сохранённый человеческий ход и получает один свежий ответ.
+Общий script exit 0. Снимки и копии состояний:
+`artifacts/offline-native/{setup,resume,thinking,resume-thinking,crash-thinking,resume-crash,black,resume-black,online}/`.
+
+Визуально проверены native-bot.png/config.png при 800×480: доска остаётся
+400px с x=200; слева реальные стороны/Stockfish, справа SAN/уровень, нативный
+компактный GTK header без фальшивой системной панели. Цвет chrome определяется
+системной темой; на Xvfb это desktop GTK2 fallback.

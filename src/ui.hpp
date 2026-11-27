@@ -1,5 +1,7 @@
 #pragma once
 #include "client.hpp"
+#include "offline.hpp"
+#include <memory>
 #include <cairo.h>
 #include <gtk/gtk.h>
 #include <map>
@@ -11,12 +13,13 @@ class App {
     Config config_;
     std::string config_path_, message_, lobby_signature_;
     Client client_;
-    Board local_;
-    std::vector<std::string> local_sans_;
+    std::unique_ptr<SessionStore> store_;
+    std::unique_ptr<Offline> offline_;
+    std::string offline_smoke_;
     std::optional<Move> last_;
     Animation animation_, preview_animation_;
     Board preview_board_;
-    bool online_ = false, flipped_ = false, local_finished_ = false;
+    bool online_ = false, flipped_ = false;
     int selected_ = -1, move_scroll_ = 0;
     std::map<std::string, cairo_surface_t *> assets_;
     double bx_ = 200, by_ = 20, cell_ = 50;
@@ -25,9 +28,9 @@ class App {
     int smoke_step_ = 0, smoke_wait_ = 0;
     std::string screenshot_dir_;
     int smoke_result_ = 0;
-    const Board &board() const { return online_ ? client_.game.board : local_; }
+    const Board &board() const { return online_ ? client_.game.board : offline_->board(); }
     const std::vector<std::string> &notation() const {
-        return online_ ? client_.game.sans : local_sans_;
+        return online_ ? client_.game.sans : offline_->sans();
     }
     void text(cairo_t *, const std::string &, double, double, double, const std::string &,
               double width = 0, bool bold = false);
@@ -39,6 +42,11 @@ class App {
     void handle_move(Move);
     void update();
     void local_game();
+    void bot_dialog(bool configure = false);
+    void offline_changed();
+    bool open_online(const std::string& id, const std::string& color);
+    void flip_board();
+    void offline_smoke_tick();
     void show_menu(GtkWidget *);
     void show_appearance();
     void show_lobby();
@@ -58,7 +66,8 @@ class App {
     static gboolean tick(gpointer);
 
   public:
-    App(bool smoke, std::string screenshots, std::string token_file);
+    App(bool smoke, std::string screenshots, std::string token_file,
+        std::string offline_smoke = {}, std::string smoke_state = {});
     ~App();
     int run();
 };
