@@ -23,7 +23,7 @@ class SessionStore {
     SessionStore(const SessionStore&) = delete;
     SessionStore& operator=(const SessionStore&) = delete;
     std::optional<Session> load() const;
-    void save(const Session&) const;
+    void save(const Session&, bool replace = false) const;
     void archive() const;
 };
 } // namespace machess

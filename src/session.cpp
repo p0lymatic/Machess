@@ -108,8 +108,24 @@ std::optional<Session> SessionStore::load() const {
         s.replay(); g_object_unref(parser); return s;
     } catch(...) { g_object_unref(parser); throw; }
 }
-void SessionStore::save(const Session& s) const {
-    s.replay(); load(); // Never overwrite a damaged or unsafe existing record.
+void SessionStore::save(const Session& s, bool replace) const {
+    s.replay();
+    if (!replace) load();
+    else {
+        int old=openat(dir_,"session.json",O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
+        if(old<0) require(errno==ENOENT);
+        else {
+            int backup=-1; std::string name;
+            try {
+                private_file(old);
+                auto uuid=g_uuid_string_random();name=std::string("archive-")+uuid+".json";g_free(uuid);
+                backup=openat(dir_,name.c_str(),O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);require(backup>=0);
+                char buf[4096];size_t total=0;
+                for(;;) {auto n=read(old,buf,sizeof(buf));if(n<0 && errno==EINTR)continue;require(n>=0);if(!n)break;total+=n;require(total<=limit);write_all(backup,std::string(buf,n));}
+                require(fsync(backup)==0);close(backup);backup=-1;close(old);old=-1;require(fsync(dir_)==0);
+            } catch(...) {if(old>=0)close(old);if(backup>=0)close(backup);if(!name.empty())unlinkat(dir_,name.c_str(),0);throw;}
+        }
+    } // Never overwrite a damaged or unsafe existing record.
     auto o=json_object_new();
     json_object_set_int_member(o,"version",1);
     for(const auto& kv:std::vector<std::pair<const char*,std::string>>{{"mode",s.mode},{"fen",s.start_fen},{"terminal",s.terminal},

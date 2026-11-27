@@ -38,6 +38,15 @@ if get_option('tests')
   engine_test = executable('engine-test', 'tests/engine_test.cpp', link_with: [engine, session, model, core], include_directories: inc, dependencies: [glib, json])
   test('UCI subprocess lifecycle fixtures', find_program('sh'), args: [files('scripts/uci-fixtures.sh'), meson.project_source_root() / 'tests/uci_fixture.py', engine_test], timeout: 30)
 endif
+
+offline = static_library('machess-offline', 'src/offline.cpp', include_directories: inc, dependencies: glib)
+if get_option('tests')
+  offline_test = executable('offline-test', 'tests/offline_test.cpp', link_with: [offline, engine, session, model, core], include_directories: inc, dependencies: [glib, json])
+  test('offline persistence and online engine boundary', find_program('sh'), args: [files('scripts/uci-fixtures.sh'), meson.project_source_root() / 'tests/uci_fixture.py', offline_test], timeout: 20)
+  stockfish_test = executable('stockfish-test', 'tests/stockfish_test.cpp', link_with: [offline, engine, session, model, core], include_directories: inc, dependencies: [glib, json])
+  # Mandatory explicit smoke command: system engine is an optional package dependency.
+
+endif
 gtk = dependency('gtk+-2.0')
 cairo = dependency('cairo')
 rsvg = dependency('librsvg-2.0')
@@ -47,7 +56,7 @@ if hildon.found()
   ui_args += '-DHAVE_HILDON=1'
 endif
 machess = executable('machess', ['src/main.cpp', 'src/ui.cpp'],
-  include_directories: inc, link_with: [client, http, protocol, model, core],
+  include_directories: inc, link_with: [offline, engine, session, client, http, protocol, model, core],
   dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
