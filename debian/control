@@ -10,5 +10,6 @@ Homepage: https://github.com/p0lymatic/Machess
 Package: machess
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Suggests: stockfish
 Description: Native Maemo Leste Lichess client
  GTK2/Hildon and Cairo local chess and human Lichess Board API client.

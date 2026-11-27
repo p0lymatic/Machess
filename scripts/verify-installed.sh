@@ -1,15 +1,19 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-scripts/bootstrap-container.sh
-test -f artifacts/machess_0.1.0_amd64.deb
-# Only artifacts is mounted: the installed program must find its installed SVGs.
-exec docker run --rm --cpus=2 --memory=2g --memory-swap=2g --pids-limit=256 \
-    -v "$PWD/artifacts:/out" machess-build:bookworm sh -c '
-    dpkg -i /out/machess_0.1.0_amd64.deb
-    mkdir -p /tmp/screens
+scripts/ensure-stockfish-image.sh
+package=${MACHESS_PACKAGE:-artifacts/machess_0.1.0_amd64.deb}
+out=${MACHESS_INSTALLED_ARTIFACTS:-artifacts/offline-installed}
+test -f "$package"
+mkdir -p "$out"
+# No source tree mounted: only a package, evidence directory and verification scripts.
+exec docker run --rm --network=none --cpus=2 --memory=2g --memory-swap=2g --pids-limit=256 \
+    -v "$PWD/$package:/tmp/machess.deb:ro" -v "$PWD/$out:/out" \
+    -v "$PWD/scripts/offline-smoke.sh:/tmp/offline-smoke.sh:ro" machess-build:bookworm sh -c '
+    set -eu
+    dpkg -i /tmp/machess.deb
     export XDG_CONFIG_HOME=/tmp/machess-installed G_DEBUG=fatal-criticals
-    xvfb-run -a -s "-screen 0 1024x768x24" /usr/bin/machess --smoke-test --screenshot-dir=/tmp/screens
-    cp /tmp/screens/native-game.png /out/installed-native-game.png
-    chown "$1:$2" /out/installed-native-game.png
+    xvfb-run -a -s "-screen 0 1024x768x24" /usr/bin/machess --smoke-test --screenshot-dir=/out
+    MACHESS_BINARY=/usr/bin/machess MACHESS_OFFLINE_ARTIFACTS=/out/offline sh /tmp/offline-smoke.sh
+    chown -R "$1:$2" /out
     ' machess-verify "$(id -u)" "$(id -g)"

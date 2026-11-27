@@ -244,7 +244,7 @@ Ninja -j2; exit 0. `artifacts/offline-final-build.log`: 9 suites PASS,
 включая исходные 5. `offline-stockfish.log`: настоящий Stockfish 15.1,
 16 сценариев (уровни 1–8 × human white/black), несколько легальных ответов
 и restore после человеческого хода; exit 0. Измеренный ru_maxrss дочернего
-процесса в последнем запуске 136180 KiB (~133 MiB), включая NNUE. Это desktop
+процесса 136160–136180 KiB в повторных запусках (~133 MiB), включая NNUE. Это desktop
 amd64, не обещание расхода или скорости на ARM/N900; Hash=16 MiB — лишь кеш.
 
 `offline-baseline.log`: прежний нативный GTK smoke PASS, снимки вынесены в
@@ -268,3 +268,48 @@ SIGKILL прямо во время реального поиска (ожидае
 не принимает повторную сдачу; неудачная новая партия не оставляет прежнюю
 локальную партию заблокированной. После восстановления записи можно продолжить
 тот же ход. Предыдущая версия сеанса сохраняется при отказе архивирования.
+
+
+### Пакет и окончательная проверка
+
+Команды выполнены, exit 0:
+
+```sh
+scripts/offline-verify.sh
+scripts/container.sh env MACHESS_PACKAGE_OUTPUT=artifacts/offline-package scripts/package.sh
+MACHESS_PACKAGE=artifacts/offline-package/machess_0.1.0_amd64.deb scripts/verify-installed.sh
+```
+
+Новый пакет: `artifacts/offline-package/machess_0.1.0_amd64.deb`,
+SHA256 `c2a61b19160d9906743cbe475a12d1c2d5214090b2e76b1b06ab53d93061ce73`.
+`offline-package.log`: 9 suites PASS, упаковка amd64 PASS; `offline-package-contents.log`:
+Suggests stockfish, только приложение/данные/лицензии, движок не вложен.
+`offline-installed.log`: dpkg -i и исходный native smoke, все девять стадий
+бот/восстановление/SIGKILL/online boundary — PASS. Контейнеру установленного
+пакета не монтировались исходники; сеть отключена, лимиты 2 CPU/2 GiB.
+Снимки установленного приложения: `artifacts/offline-installed/offline/`.
+
+Проверка online в новом smoke — только локальная граница с фиктивным ID,
+без авторизации и сети. Авторизованная Board API партия не исполнялась;
+ранее проверенный unauthenticated TLS flow остаётся описан выше. Реальные
+ARM/Hildon/N900 сборка, ресурсы и быстродействие не проверены.
+
+Maia: `artifacts/offline-maia-availability.log` — apt-cache show lc0 в
+изолированном Debian Bookworm после обновления индексов: «No packages found»
+(exit 100). Поэтому lc0 не собирался из исходников, веса не скачивались.
+Реальный Maia1 не запускался; доступен только совместимый необязательный
+профиль (CPU blas, локальные подлинные веса, go nodes 1), покрытый UCI-фикстурой.
+Нет подмены Stockfish или заявлений о Maia2/3.
+
+При первом запуске упаковки переменная MACHESS_PACKAGE_OUTPUT была ошибочно
+передана обёртке снаружи Docker и не попала в контейнер: прежний .deb по пути
+`artifacts/machess_0.1.0_amd64.deb` был заменён. Новый .deb затем собран по
+отдельному пути выше. Baseline-пакет пересобран из неизменённого `cf80950`
+в `.cache/offline-baseline-source/` и возвращён на прежний путь; это повторная
+сборка, не утверждение побайтовой идентичности исходному артефакту.
+Лог: `artifacts/offline-baseline-package-recreated.log`, exit 0. Остальные
+исходные baseline screenshot/log evidence, LICENSE, reference-v3 и фигуры
+сохранены. Для параметров внутри Docker используйте `scripts/container.sh env …`.
+
+CODEX_RESULT.md не редактировался этой задачей. Финальный handoff вынесен
+в игнорируемый CODEX_OFFLINE_RESULT.md. Push не выполнялся.
