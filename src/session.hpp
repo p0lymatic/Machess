@@ -1,0 +1,29 @@
+#pragma once
+#include "chess.hpp"
+#include <optional>
+namespace machess {
+struct EngineSettings {
+    std::string executable; // empty: system Stockfish
+    std::string profile = "stockfish", weights, identity;
+    int level = 3;
+};
+struct Session {
+    std::string mode = "local", start_fen = Board().fen(), terminal = "playing";
+    bool human_white = true, flipped = false;
+    EngineSettings engine;
+    std::vector<std::string> moves;
+    std::string online_id, owner;
+    Board replay(std::vector<std::string>* sans = nullptr) const;
+};
+class SessionStore {
+    int dir_ = -1, lock_ = -1;
+  public:
+    explicit SessionStore(const std::string& directory);
+    ~SessionStore();
+    SessionStore(const SessionStore&) = delete;
+    SessionStore& operator=(const SessionStore&) = delete;
+    std::optional<Session> load() const;
+    void save(const Session&) const;
+    void archive() const;
+};
+} // namespace machess

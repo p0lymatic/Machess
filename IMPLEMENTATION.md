@@ -180,3 +180,12 @@ TASK_OFFLINE.md: отдельный асинхронный UCI-процесс, �
 Проверка по вертикальным RED→GREEN этапам; затем настоящий Stockfish, GTK
 close/relaunch, пакет и установленный desktop fallback. Maia — только при
 наличии подлинного lc0 и совместимых локальных весов, без подмены Stockfish.
+
+### Журнал сеанса
+
+`tests/session_test.cpp`: RED — отсутствующий session.hpp
+(`artifacts/offline-session-red.log`); GREEN — все 6 suites, exit 0
+(`offline-session-green.log`). Частный каталог/файл, запрет symlink и чужих
+владельцев, lock от одновременного открытия, ограниченная схема v1,
+полный легальный replay, write/EINTR/fsync/rename/fsync каталога.
+Повреждённый сеанс не перезаписывается; явная замена архивирует его.

@@ -13,6 +13,12 @@ if get_option('tests')
 endif
 json = dependency('json-glib-1.0')
 curl = dependency('libcurl')
+session = static_library('machess-session', 'src/session.cpp', include_directories: inc, dependencies: [glib, json])
+if get_option('tests')
+  session_test = executable('session-test', 'tests/session_test.cpp', link_with: [session, core], include_directories: inc, dependencies: [glib, json])
+  test('durable session history and recovery', session_test)
+endif
+
 protocol = static_library('machess-protocol', 'src/protocol.cpp', include_directories: inc, dependencies: [glib, json])
 http = static_library('machess-http', 'src/http.cpp', include_directories: inc, dependencies: [glib, json, curl])
 if get_option('tests')
