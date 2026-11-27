@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading, time, subprocess, sys, os
 move_seen=threading.Event()
+resigned=threading.Event()
 stream_count=0
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -28,7 +29,10 @@ class Handler(BaseHTTPRequestHandler):
         body=self.rfile.read(int(self.headers.get('Content-Length',0))).decode()
         if '/move/e2e4' in self.path: move_seen.set(); self.answer(200,'{"ok":true}')
         elif '/move/g1f3' in self.path: self.answer(400,'{"error":"Rejected fixture move"}')
-        elif self.path=='/api/challenge/Other': self.answer(200,'{"challenge":{"id":"xyz12345"}}')
+        elif self.path=='/api/challenge/Other':
+            expected='rated=false&clock.limit=900&clock.increment=10&variant=standard&color=random'
+            self.answer(200 if body==expected else 400,'{"challenge":{"id":"xyz12345"}}')
+        elif self.path=='/api/board/game/abc12345/resign': resigned.set();self.answer(200,'{"ok":true}')
         else: self.answer(200,body if self.path=='/echo' else '{"ok":true}')
     def do_GET(self):
         global stream_count
@@ -48,7 +52,10 @@ class Handler(BaseHTTPRequestHandler):
                 move_seen.wait(4)
                 self.chunk('{"type":"gameState","moves":"e2e4","status":"started","wtime":899000,"btime":900000}\n')
             else:
-                for _ in range(25): time.sleep(.2);self.chunk('\n')
+                for _ in range(25):
+                    if resigned.wait(.2):
+                        self.chunk('{"type":"gameState","moves":"e2e4 e7e5","status":"resign","winner":"black","wtime":899000,"btime":899000}\n');break
+                    self.chunk('\n')
             self.end_stream();return
         if self.path=='/large':
             self.send_response(200);self.send_header('Content-Length','5000000');self.end_headers()
