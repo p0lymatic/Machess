@@ -11,3 +11,13 @@ if get_option('tests')
   model_test = executable('model-test', 'tests/model_test.cpp', link_with: [model, core], include_directories: inc, dependencies: glib)
   test('config motion and clocks', model_test)
 endif
+json = dependency('json-glib-1.0')
+curl = dependency('libcurl')
+protocol = static_library('machess-protocol', 'src/protocol.cpp', include_directories: inc, dependencies: [glib, json])
+http = static_library('machess-http', 'src/http.cpp', include_directories: inc, dependencies: [glib, json, curl])
+if get_option('tests')
+  protocol_test = executable('protocol-test', 'tests/protocol_test.cpp', link_with: [protocol, model, core], include_directories: inc, dependencies: [glib, json])
+  test('NDJSON and reconciliation', protocol_test)
+  http_test = executable('http-test', 'tests/http_test.cpp', link_with: [http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
+  test('curl multi HTTP fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), http_test], timeout: 20)
+endif
