@@ -7,3 +7,5 @@
 *.log
 .env
 *.token
+
+/CODEX_OFFLINE_RESULT.md
