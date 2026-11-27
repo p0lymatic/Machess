@@ -29,12 +29,14 @@ int main(int argc,char**argv) {
   CHECK(restored.board().fen()==game.board().fen());
   // New games archive old records; terminal states never restart searches.
   Session terminal;terminal.mode="bot";terminal.terminal="resigned";terminal.engine=s.engine;
-  restored.replace(terminal);for(int i=0;i<10;i++)restored.tick();CHECK(!restored.engine_active());
+  restored.replace(terminal);for(int i=0;i<10;i++)restored.tick();CHECK(!restored.engine_active());CHECK(!restored.finish("resigned"));
   Session missing;missing.mode="bot";missing.human_white=false;missing.engine.executable="/no/engine";
   restored.replace(missing);restored.tick();CHECK(!restored.error.empty());CHECK(store.load()->mode=="bot");
   CHECK(restored.record().moves.empty());restored.to_local();CHECK(restored.record().mode=="local");
   CHECK(restored.human_move("e2e4"));
-  chmod(dir.c_str(),0500);CHECK(!restored.human_move("e7e5"));CHECK(restored.record().moves.size()==1 && store.load()->moves.size()==1);chmod(dir.c_str(),0700);
+  chmod(dir.c_str(),0500);CHECK(!restored.human_move("e7e5"));CHECK(restored.record().moves.size()==1 && store.load()->moves.size()==1);
+  CHECK(!restored.replace(Session()));CHECK(restored.record().moves.size()==1 && restored.can_human());
+  chmod(dir.c_str(),0700);CHECK(restored.human_move("e7e5"));
   std::cout<<"offline: durable accepted moves, human side, bot first, restore thinking/reply, online isolation, terminal/missing engine, archive and write failure OK\n";
  }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

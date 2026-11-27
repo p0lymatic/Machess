@@ -21,8 +21,9 @@ bool Offline::can_human() const {
 void Offline::pause() {paused_=true;requested_=false;++generation_;engine_.stop();}
 void Offline::retry() {paused_=false;halted_=false;requested_=false;++generation_;engine_.stop();engine_.error.clear();error.clear();}
 bool Offline::replace(const Session& s) {
+    bool was_paused=paused_, was_halted=halted_;
     pause();
-    if(!commit(s,true)) return false;
+    if(!commit(s,true)) {paused_=was_paused;halted_=was_halted;return false;}
     applied.reset();retry();return true;
 }
 bool Offline::apply(const std::string& u) {
@@ -34,6 +35,8 @@ bool Offline::apply(const std::string& u) {
 }
 bool Offline::human_move(const std::string& u) {return can_human() && apply(u);}
 bool Offline::finish(const std::string& terminal) {
+    if(record_.mode=="online" || record_.terminal!="playing" || !board_.outcome().empty()) return false;
+    if(terminal!="draw" && terminal!="resigned") return false;
     auto next=record_;next.terminal=terminal;
     if(!commit(next)) return false;
     pause();return true;
