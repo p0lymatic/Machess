@@ -1,0 +1,49 @@
+#include "model.hpp"
+#include <glib.h>
+#include <algorithm>
+#include <cmath>
+#include <cctype>
+#include <stdexcept>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+namespace machess {
+Config Config::validated(const std::map<std::string,std::string>& v){
+    Config c;
+    auto color=[&](const char* k,std::string& out){auto i=v.find(k);if(i==v.end())return;auto s=i->second;
+        if(s.size()!=7||s[0]!='#'||!std::all_of(s.begin()+1,s.end(),[](unsigned char ch){return std::isxdigit(ch);}))return;
+        std::transform(s.begin(),s.end(),s.begin(),[](unsigned char ch){return std::tolower(ch);});out=s;};
+    color("accent",c.accent);color("light",c.light);color("dark",c.dark);color("mark",c.mark);
+    auto choice=[&](const char* k,std::string& out,std::initializer_list<const char*> choices){auto i=v.find(k);if(i==v.end())return;for(auto s:choices)if(i->second==s)out=s;};
+    choice("pieces",c.pieces,{"classic","geometric","minimal"});choice("board",c.board,{"flat","wood","tournament"});choice("motion",c.motion,{"off","soft","expressive"});
+    auto i=v.find("duration");if(i!=v.end())for(int d:{240,300,320,360})if(i->second==std::to_string(d))c.duration=d;return c;
+}
+Config Config::load(const std::string& path){
+    GKeyFile* f=g_key_file_new();std::map<std::string,std::string> values;
+    if(g_key_file_load_from_file(f,path.c_str(),G_KEY_FILE_NONE,nullptr))for(auto k:{"accent","light","dark","mark","pieces","board","motion","duration"}){
+        gchar* s=g_key_file_get_string(f,"appearance",k,nullptr);if(s){values[k]=s;g_free(s);}}
+    g_key_file_free(f);return validated(values);
+}
+void Config::save(const std::string& path)const{
+    gchar* dir=g_path_get_dirname(path.c_str());if(g_mkdir_with_parents(dir,0700)<0){g_free(dir);throw std::runtime_error("Не удалось создать каталог настроек");}g_free(dir);
+    GKeyFile* f=g_key_file_new();for(auto kv:std::map<std::string,std::string>{{"accent",accent},{"light",light},{"dark",dark},{"mark",mark},{"pieces",pieces},{"board",board},{"motion",motion},{"duration",std::to_string(duration)}})g_key_file_set_string(f,"appearance",kv.first.c_str(),kv.second.c_str());
+    gsize len=0;gchar* data=g_key_file_to_data(f,&len,nullptr);g_key_file_free(f);
+    std::string tmp=path+".XXXXXX";int fd=g_mkstemp_full(&tmp[0],O_RDWR|O_CLOEXEC,0600);
+    bool ok=fd>=0;gsize n=0;while(ok&&n<len){ssize_t w=write(fd,data+n,len-n);if(w<=0)ok=false;else n+=w;}g_free(data);
+    if(fd>=0){if(fsync(fd)!=0)ok=false;if(close(fd)!=0)ok=false;}
+    if(ok)ok=rename(tmp.c_str(),path.c_str())==0;
+    if(!ok){unlink(tmp.c_str());throw std::runtime_error("Не удалось сохранить настройки");}
+}
+Pose pose(double t,const std::string& mode){
+    t=std::clamp(t,0.,1.);if(mode=="off")return {};
+    double wave=(t==0||t==1)?0:std::sin(3.141592653589793*t);
+    return {1-std::pow(1-t,4),(mode=="expressive"?5:1.6)*wave,1+(mode=="expressive"?.055:.018)*wave,wave};
+}
+void Animation::start(Move m,char p,int64_t now,int ms,const std::string& style){move=m;piece=p;start_ms=now;duration=std::max(1,ms);mode=style;enabled=style!="off";}
+Pose Animation::sample(int64_t now)const{return enabled?pose(double(now-start_ms)/duration,mode):Pose{};}
+bool Animation::active(int64_t now)const{return enabled&&now<start_ms+duration;}
+void Clock::set(int64_t w,int64_t b,bool turn,int64_t now,bool run){white_ms=std::max(int64_t(0),w);black_ms=std::max(int64_t(0),b);white_turn=turn;received=now;running=run;}
+int64_t Clock::remaining(bool w,int64_t now)const{return std::max(int64_t(0),(w?white_ms:black_ms)-(running&&w==white_turn?std::max(int64_t(0),now-received):0));}
+int retry_delay(unsigned a,int status,int after){if(status==401||status==403||status==404)return -1;if(status==429)return std::clamp(after,60,3600)*1000;return std::min(30000,1000*(1<<std::min(a,5u)));}
+int64_t monotonic_ms(){return g_get_monotonic_time()/1000;}
+}
