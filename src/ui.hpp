@@ -1,0 +1,32 @@
+#pragma once
+#include "client.hpp"
+#include <gtk/gtk.h>
+#include <cairo.h>
+#include <map>
+namespace machess {
+class App {
+    GtkWidget *window_=nullptr,*canvas_=nullptr,*title_=nullptr,*menu_=nullptr,*appearance_=nullptr,*preview_=nullptr,*lobby_=nullptr,*lobby_box_=nullptr,*lobby_status_=nullptr;
+    Config config_;std::string config_path_,message_,lobby_signature_;Client client_;
+    Board local_;std::vector<std::string> local_sans_;std::optional<Move> last_;Animation animation_,preview_animation_;
+    Board preview_board_;bool online_=false,flipped_=false,local_finished_=false;int selected_=-1,move_scroll_=0;
+    std::map<std::string,cairo_surface_t*> assets_;
+    double bx_=200,by_=20,cell_=50;guint timer_=0;bool smoke_=false;int smoke_step_=0,smoke_wait_=0;std::string screenshot_dir_;int smoke_result_=0;
+    int64_t panel_started_=0;
+    const Board& board()const{return online_?client_.game.board:local_;}
+    const std::vector<std::string>& notation()const{return online_?client_.game.sans:local_sans_;}
+    void text(cairo_t*,const std::string&,double,double,double,const std::string&,double width=0,bool bold=false);
+    void draw(cairo_t*,int,int);void draw_board(cairo_t*,const Board&,double,double,double,bool,const Animation&,int,const std::optional<Move>&);
+    void piece(cairo_t*,char,double,double,double,double=1,double=1);
+    void click(int square);void handle_move(Move);void update();void local_game();
+    void show_menu(GtkWidget*);void show_appearance();void show_lobby();void rebuild_lobby();void login_file();void profile(bool white);
+    void save_config();void report(const std::string&);bool confirm(const std::string&);
+    GtkWidget* action(const char* label,std::function<void()> callback);
+    void capture(GtkWidget*,const std::string&);void smoke_tick();void smoke_click(const std::string&);
+    static gboolean expose(GtkWidget*,GdkEventExpose*,gpointer);
+    static gboolean button(GtkWidget*,GdkEventButton*,gpointer);
+    static gboolean tick(gpointer);
+public:
+    App(bool smoke,std::string screenshots,std::string token_file);
+    ~App();int run();
+};
+}

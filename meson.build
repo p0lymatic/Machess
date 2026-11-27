@@ -26,3 +26,16 @@ if get_option('tests')
   client_test = executable('client-test', 'tests/client_test.cpp', link_with: [client, http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
   test('Board client lifecycle fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), client_test], timeout: 20)
 endif
+gtk = dependency('gtk+-2.0')
+cairo = dependency('cairo')
+rsvg = dependency('librsvg-2.0')
+hildon = dependency('hildon-1', required: get_option('hildon'))
+ui_args = ['-DMACHESS_DATA_DIR="' + get_option('prefix') / get_option('datadir') / 'machess' + '"', '-DMACHESS_SOURCE_DATA_DIR="' + meson.project_source_root() / 'data' + '"']
+if hildon.found()
+  ui_args += '-DHAVE_HILDON=1'
+endif
+machess = executable('machess', ['src/main.cpp', 'src/ui.cpp'],
+  include_directories: inc, link_with: [client, http, protocol, model, core],
+  dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
+install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
+install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
