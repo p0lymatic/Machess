@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Machess
+Comment=Нативный клиент Lichess
+Exec=machess
+Icon=machess
+Terminal=false
+Categories=Game;BoardGame;
+StartupNotify=true
+X-Osso-Type=application/x-executable

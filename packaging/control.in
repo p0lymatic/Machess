@@ -1,0 +1,10 @@
+Package: machess
+Version: 0.1.0
+Section: games
+Priority: optional
+Architecture: @ARCH@
+Maintainer: Machess contributors
+Depends: libgtk2.0-0, libcairo2, libcurl4, libjson-glib-1.0-0, librsvg2-2, libstdc++6, libglib2.0-0, libgdk-pixbuf-2.0-0, libpango-1.0-0, libpangocairo-1.0-0@HILDON@
+Homepage: https://github.com/p0lymatic/Machess
+Description: Native Maemo Leste Lichess client
+ Local two-player chess and human Board API client using GTK2 and Cairo.

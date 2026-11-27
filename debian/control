@@ -1,0 +1,14 @@
+Source: machess
+Section: games
+Priority: optional
+Maintainer: Machess contributors <noreply@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), meson, ninja-build, pkg-config, g++, libgtk2.0-dev, libcairo2-dev, libcurl4-openssl-dev, libjson-glib-dev, librsvg2-dev, libhildon1-dev
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/p0lymatic/Machess
+
+Package: machess
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Native Maemo Leste Lichess client
+ GTK2/Hildon and Cairo local chess and human Lichess Board API client.

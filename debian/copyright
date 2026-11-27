@@ -1,0 +1,18 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Machess
+Source: https://github.com/p0lymatic/Machess
+
+Files: *
+Copyright: 2026 ilya poly
+License: MIT
+ See LICENSE for the full license text.
+
+Files: data/pieces/classic-*.svg
+Copyright: Colin M. L. Burnett
+License: BSD-3-Clause
+ See THIRD_PARTY.md for the full license text.
+
+Files: design/reference-v3/*
+Copyright: See design/reference-v3/THIRD_PARTY.md
+License: Various
+ Design-only reference assets; not installed in the application package.

@@ -65,3 +65,20 @@ Smoke сначала завершился отсутствием бинарни�
 Локальный экран честно показывает «Без часов», без вымышленных рейтингов.
 GTK-контролы на desktop используют установленную системную тему (светлую);
 это проверка GTK fallback, не Hildon и не испытание устройства Leste.
+
+## Упаковка и живой запрос без авторизации
+
+scripts/build.sh: сборка Meson/Ninja -j2, 5 тестовых наборов OK, exit 0.
+build/online-probe: настоящий TLS GET https://lichess.org/api/account без токена,
+HTTP 401, exit 0. Проверка сертификата включена, редиректы отключены, User-Agent
+Machess задан. Никакой аутентифицированной сетевой партии этим не проверено.
+scripts/package.sh: exit 0; artifacts/machess_0.1.0_amd64.deb (~1.1MiB),
+архитектура хоста, не поддельный ARM-пакет. Пакет установлен dpkg в отдельном
+bounded-контейнере, куда смонтирован только artifacts, исходников нет.
+/usr/bin/machess --smoke-test: exit 0, 36 assets, весь GTK smoke OK;
+artifacts/installed-native-game.png и installed-smoke.log.
+
+Debian scaffolding с обязательным -Dhildon=enabled находится в debian/.
+Реальные имена libhildon1-dev/libhildon1 сверены с официальным
+https://github.com/maemo-leste/hildon/blob/master/debian/control .
+Эта целевая Hildon/ARM сборка и debuild здесь не выполнялись.

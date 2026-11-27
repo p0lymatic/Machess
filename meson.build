@@ -39,3 +39,8 @@ machess = executable('machess', ['src/main.cpp', 'src/ui.cpp'],
   dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
+install_data('data/machess.desktop', install_dir: get_option('datadir') / 'applications')
+install_data('data/machess.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
+if get_option('tests')
+  executable('online-probe', 'tests/online_probe.cpp', link_with: [http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
+endif
