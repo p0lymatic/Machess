@@ -32,6 +32,12 @@ if get_option('tests')
   client_test = executable('client-test', 'tests/client_test.cpp', link_with: [client, http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
   test('Board client lifecycle fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), client_test], timeout: 20)
 endif
+
+engine = static_library('machess-engine', 'src/engine.cpp', include_directories: inc, dependencies: glib)
+if get_option('tests')
+  engine_test = executable('engine-test', 'tests/engine_test.cpp', link_with: [engine, session, model, core], include_directories: inc, dependencies: [glib, json])
+  test('UCI subprocess lifecycle fixtures', find_program('sh'), args: [files('scripts/uci-fixtures.sh'), meson.project_source_root() / 'tests/uci_fixture.py', engine_test], timeout: 30)
+endif
 gtk = dependency('gtk+-2.0')
 cairo = dependency('cairo')
 rsvg = dependency('librsvg-2.0')

@@ -189,3 +189,14 @@ close/relaunch, пакет и установленный desktop fallback. Maia 
 владельцев, lock от одновременного открытия, ограниченная схема v1,
 полный легальный replay, write/EINTR/fsync/rename/fsync каталога.
 Повреждённый сеанс не перезаписывается; явная замена архивирует его.
+
+### Асинхронный UCI
+
+RED: отсутствующий engine.hpp (`offline-engine-red.log`). GREEN: 7 suites,
+exit 0 (`offline-engine-green.log`). Отдельный argv-процесс, неблокирующие
+socket/pipe, ограниченные очереди/строки и чтение stderr, deadlines, проверка
+легальности bestmove, stop/quit/TERM/KILL/reap без ожидания в GTK tick.
+Фикстуры проверили chunked stdout, диапазоны Skill Level, отсутствующий движок,
+неподдерживаемые параметры, crash, timeout, flood, stderr, отмену и generation.
+Изолированный machess-build:bookworm дополнен только Debian Stockfish 15.1-4
+через scripts/ensure-stockfish-image.sh (2CPU/2GiB). Хост не изменялся.

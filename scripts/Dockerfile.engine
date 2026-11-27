@@ -1,0 +1,4 @@
+# Small additive layer over the already installed development image.
+FROM machess-build:bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends stockfish \
+    && rm -rf /var/lib/apt/lists/*
