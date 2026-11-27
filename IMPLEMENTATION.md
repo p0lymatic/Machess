@@ -36,3 +36,14 @@ NDJSON, лимит строки 1MiB, некорректный хвост, ат�
 http-test сначала не собирался без http.hpp; затем реальный curl multi против
 localhost HTTP fixture: POST encoding, фрагментированный поток, отмена один раз,
 HTTP 429 и Retry-After 65. Полный тест Meson exit 0.
+
+## Человеческий Board API
+
+client-test: сначала отсутствовал client.hpp; после реализации прошёл интеграционный
+сценарий localhost: account → events/playing → gameFull → отправка e2e4 без
+оптимистического изменения доски → gameState → обрыв → reconnect/gameFull с e7e5;
+проверены блокировка второго/чужого хода, отказ HTTP 400 без изменения позиции,
+создание/отмена вызова, logout без возобновления запросов. Это офлайн-фикстуры,
+не аутентифицированная партия Lichess. Пять наборов Meson: 5 OK, 0 failed.
+Официальная спецификация прочитана с https://lichess.org/api и
+https://github.com/lichess-org/api/tree/master/doc/specs .

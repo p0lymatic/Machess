@@ -21,3 +21,8 @@ if get_option('tests')
   http_test = executable('http-test', 'tests/http_test.cpp', link_with: [http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
   test('curl multi HTTP fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), http_test], timeout: 20)
 endif
+client = static_library('machess-client', 'src/client.cpp', include_directories: inc, dependencies: [glib, json, curl])
+if get_option('tests')
+  client_test = executable('client-test', 'tests/client_test.cpp', link_with: [client, http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
+  test('Board client lifecycle fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), client_test], timeout: 20)
+endif
