@@ -1,0 +1,9 @@
+/build*/
+/.cache/
+/artifacts/*
+!/artifacts/.gitkeep
+*.deb
+*.o
+*.log
+.env
+*.token
