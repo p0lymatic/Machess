@@ -7,15 +7,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <sys/socket.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 namespace machess {
-ThinkLimit think_limit(int l) {
-    static const ThinkLimit levels[]={{80,2},{120,4},{180,6},{280,8},{450,10},{700,12},{1000,15},{1500,18}};
-    if(l<1 || l>8) throw std::runtime_error("Неверный уровень");
-    return levels[l-1];
-}
 namespace {
 bool safe(const std::string& s) {return s.size()<4096 && s.find_first_of("\r\n") == std::string::npos && s.find('\0')==std::string::npos;}
 void close_fd(int& fd) {if(fd>=0) close(fd);fd=-1;}
@@ -64,8 +60,11 @@ void Uci::start(const EngineSettings& s,unsigned gen) {
         if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,in)<0) throw std::runtime_error("Не удалось запустить движок");
         if(pipe2(out,O_CLOEXEC)<0) {close(in[0]);close(in[1]);throw std::runtime_error("Не удалось запустить движок");}
         if(pipe2(err,O_CLOEXEC)<0) {close(in[0]);close(in[1]);close(out[0]);close(out[1]);throw std::runtime_error("Не удалось запустить движок");}
+        auto parent=getpid();
         auto p=fork();
         if(p==0) {
+            prctl(PR_SET_PDEATHSIG, SIGKILL);
+            if(getppid()!=parent) _exit(127);
             dup2(in[1],0);dup2(out[1],1);dup2(err[1],2);
             close(in[0]);close(in[1]);close(out[0]);close(out[1]);close(err[0]);close(err[1]);
             execl(exe.c_str(),exe.c_str(),static_cast<char*>(nullptr));_exit(127);
@@ -163,7 +162,7 @@ void Uci::tick() {
             if(n<0) {if(errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR) break;throw std::runtime_error("Ошибка чтения движка");}
             buffer_.append(buf,n);
             size_t end;
-            while((end=buffer_.find('\n'))!=std::string::npos) {auto s=buffer_.substr(0,end);buffer_.erase(0,end+1);if(!s.empty() && s.back()=='\r') s.pop_back();line(s);}
+            while((end=buffer_.find('\n'))!=std::string::npos) {if(end>32768) throw std::runtime_error("Слишком длинный ответ UCI");auto s=buffer_.substr(0,end);buffer_.erase(0,end+1);if(!s.empty() && s.back()=='\r') s.pop_back();line(s);}
             if(buffer_.size()>32768) throw std::runtime_error("Слишком длинный ответ UCI");
         }
         if(phase_!=Phase::Ready && monotonic_ms()>deadline_) throw std::runtime_error("Движок не ответил вовремя");

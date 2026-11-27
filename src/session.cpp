@@ -4,10 +4,18 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <stdexcept>
+#include <sstream>
+#include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 namespace machess {
+ThinkLimit think_limit(int l) {
+    static const ThinkLimit levels[]={{80,2},{120,4},{180,6},{280,8},{450,10},{700,12},{1000,15},{1500,18}};
+    if(l<1 || l>8) throw std::runtime_error("Неверный уровень");
+    return levels[l-1];
+}
+
 namespace {
 constexpr size_t limit = 128 * 1024;
 void require(bool ok) { if (!ok) throw std::runtime_error("Не удалось прочитать или сохранить партию"); }
@@ -25,7 +33,7 @@ std::string str(JsonObject* o,const char* k, size_t max=1024) {
 }
 int number(JsonObject* o,const char* k) {
     auto n=json_object_get_member(o,k); require(n && JSON_NODE_HOLDS_VALUE(n) && json_node_get_value_type(n)==G_TYPE_INT64);
-    auto v=json_node_get_int(n); require(v>=0 && v<=100); return int(v);
+    auto v=json_node_get_int(n); require(v>=0 && v<=1000000000); return int(v);
 }
 bool boolean(JsonObject* o,const char* k) {
     auto n=json_object_get_member(o,k); require(n && JSON_NODE_HOLDS_VALUE(n) && json_node_get_value_type(n)==G_TYPE_BOOLEAN); return json_node_get_boolean(n);
@@ -46,6 +54,21 @@ Board Session::replay(std::vector<std::string>* sans) const {
     Board b=Board::from_fen(start_fen);
     // FEN parser normalizes; reject noncanonical and impossible starting positions.
     require(b.fen()==start_fen && !b.in_check(!b.white()));
+    std::istringstream fen(start_fen);std::string placement,turn,rights,ep;int half,full;
+    fen>>placement>>turn>>rights>>ep>>half>>full;require(half<=10000 && full<=100000);
+    for(auto right:std::string("KQkq")) if(rights.find(right)!=std::string::npos) {
+        bool white=right=='K' || right=='Q';bool king=right=='K' || right=='k';
+        require(b.at(white?4:60)==(white?'K':'k') && b.at((white?0:56)+(king?7:0))==(white?'R':'r'));
+    }
+    if(ep!="-") {
+        int target=square(ep),delta=b.white()?-8:8;
+        require(b.at(target)=='.' && b.at(target+delta)==(b.white()?'p':'P') && b.at(target-delta)=='.' && half==0);
+    }
+    for(bool white:{true,false}) {
+        int pieces=0,pawns=0;
+        for(int sq=0;sq<64;sq++) {auto p=b.at(sq);if(p!='.' && bool(std::isupper(p))==white){pieces++;if(p=='P'||p=='p')pawns++;}}
+        require(pieces<=16 && pawns<=8);
+    }
     if(sans) sans->clear();
     for(const auto& u:moves) {
         require(u.size()>=4 && u.size()<=5 && b.outcome().empty());
@@ -89,15 +112,23 @@ std::optional<Session> SessionStore::load() const {
         close(fd); fd=-1;
     } catch(...) { if(fd>=0) close(fd); throw; }
     auto parser=json_parser_new();
+    struct Members {std::set<std::string> names;bool duplicate=false;} members;
+    g_signal_connect(parser,"object-member",G_CALLBACK(+[](JsonParser*,JsonObject*,const gchar* name,gpointer data) {
+        auto m=static_cast<Members*>(data);if(!m->names.insert(name).second)m->duplicate=true;
+    }),&members);
     try {
-        require(json_parser_load_from_data(parser,data.data(),data.size(),nullptr));
+        require(json_parser_load_from_data(parser,data.data(),data.size(),nullptr) && !members.duplicate);
         auto root=json_parser_get_root(parser); require(root && JSON_NODE_HOLDS_OBJECT(root));
-        auto o=json_node_get_object(root); require(json_object_get_size(o)==14 && number(o,"version")==1);
+        auto o=json_node_get_object(root); require(json_object_get_size(o)==17 && number(o,"version")==1);
         Session s;
         s.mode=str(o,"mode"); s.start_fen=str(o,"fen",128); s.terminal=str(o,"terminal");
         s.human_white=boolean(o,"human_white"); s.flipped=boolean(o,"flipped");
         s.engine.profile=str(o,"profile"); s.engine.executable=str(o,"executable",4096);
         s.engine.weights=str(o,"weights",4096); s.engine.identity=str(o,"identity",4096); s.engine.level=number(o,"level");
+        auto limits=think_limit(s.engine.level);
+        require(number(o,"movetime_ms")== (s.engine.profile=="maia1"?0:limits.milliseconds));
+        require(number(o,"depth")== (s.engine.profile=="maia1"?0:limits.depth));
+        require(number(o,"nodes")== (s.engine.profile=="maia1"?1:0));
         s.online_id=str(o,"online_id",64); s.owner=str(o,"owner",64);
         auto n=json_object_get_member(o,"moves"); require(n && JSON_NODE_HOLDS_ARRAY(n));
         auto a=json_node_get_array(n); require(json_array_get_length(a)<=4096);
@@ -133,6 +164,10 @@ void SessionStore::save(const Session& s, bool replace) const {
         json_object_set_string_member(o,kv.first,kv.second.c_str());
     json_object_set_boolean_member(o,"human_white",s.human_white); json_object_set_boolean_member(o,"flipped",s.flipped);
     json_object_set_int_member(o,"level",s.engine.level);
+    auto limits=think_limit(s.engine.level);
+    json_object_set_int_member(o,"movetime_ms",s.engine.profile=="maia1"?0:limits.milliseconds);
+    json_object_set_int_member(o,"depth",s.engine.profile=="maia1"?0:limits.depth);
+    json_object_set_int_member(o,"nodes",s.engine.profile=="maia1"?1:0);
     auto a=json_array_new(); for(auto& m:s.moves) json_array_add_string_element(a,m.c_str()); json_object_set_array_member(o,"moves",a);
     auto n=json_node_new(JSON_NODE_OBJECT); json_node_take_object(n,o);
     gsize len=0; auto raw=json_to_string(n,FALSE); std::string data(raw); g_free(raw); json_node_free(n); (void)len;

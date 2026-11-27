@@ -4,6 +4,9 @@
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+#include <csignal>
 using namespace machess;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (0)
 template<class F> void rejects(F f) { bool failed=false; try { f(); } catch (...) { failed=true; } CHECK(failed); }
@@ -12,11 +15,14 @@ int main() {
   std::string dir="/tmp/machess-session-"+std::to_string(getpid());
   SessionStore store(dir);
   CHECK(!store.load());
+  rejects([&]{SessionStore simultaneous(dir);});
   Session s; s.mode="bot"; s.human_white=false; s.flipped=true; s.engine.level=8;
   for(auto m:{"g1f3","g8f6","f3g1","f6g8","g1f3","g8f6","f3g1","f6g8"}) s.moves.push_back(m);
   store.save(s); auto r=*store.load();
   CHECK(r.replay().claimable_draw()); CHECK(r.moves==s.moves && !r.human_white && r.flipped && r.engine.level==8);
   struct stat st{}; CHECK(stat((dir+"/session.json").c_str(),&st)==0 && (st.st_mode&0777)==0600);
+  { std::ifstream f(dir+"/session.json"); std::string data((std::istreambuf_iterator<char>(f)),{});
+    CHECK(data.find("\"movetime_ms\":1500")!=std::string::npos); }
   Session illegal=s; illegal.moves.push_back("e2e5"); rejects([&]{store.save(illegal);}); CHECK(store.load()->moves==s.moves);
   for(auto pair: {std::pair<const char*,const char*>{"4k3/P7/8/8/8/8/8/4K3 w - - 0 1","a7a8n"},
       {"r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1","e1g1"},
@@ -34,6 +40,29 @@ int main() {
     unlink((dir+"/session.json").c_str());
   }
   store.save(s);
+  { std::ifstream f(dir+"/session.json"); std::string good((std::istreambuf_iterator<char>(f)),{});
+    std::vector<std::string> invalid;
+    invalid.push_back(good.substr(0,good.size()/2));
+    auto illegal=good;illegal.replace(illegal.find("g1f3"),4,"g1g5");invalid.push_back(illegal);
+    auto type=good;auto p=type.find("\"human_white\":false");type.replace(p,19,"\"human_white\":1");invalid.push_back(type);
+    auto duplicate=good;duplicate.insert(1,"\"version\":1,");invalid.push_back(duplicate);
+    for(auto& data:invalid) {
+      {std::ofstream out(dir+"/session.json");out<<data;}
+      rejects([&]{store.load();});rejects([&]{store.save(s);});
+      std::ifstream kept(dir+"/session.json");std::string same((std::istreambuf_iterator<char>(kept)),{});CHECK(same==data);
+    }
+    {std::ofstream out(dir+"/session.json");out<<good;}
+  }
+  auto child=fork();CHECK(child>=0);
+  if(child==0) {
+    signal(SIGXFSZ,SIG_IGN);struct rlimit small{32,32};setrlimit(RLIMIT_FSIZE,&small);
+    try {store.save(end);_exit(1);}catch(...) {_exit(0);}
+  }
+  int status=0;CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==0);
+  CHECK(store.load()->moves==s.moves);
+  for(auto fen:{"4k3/8/8/8/8/8/8/4K3 w K - 0 1", "4k3/8/8/8/8/8/8/4K3 b - e3 0 1"}) {
+    Session impossible;impossible.start_fen=fen;rejects([&]{store.save(impossible);});
+  }
   // A failed temporary-file creation must leave the last complete record intact.
   chmod(dir.c_str(),0500); rejects([&]{store.save(end);}); CHECK(store.load()->moves==s.moves); chmod(dir.c_str(),0700);
   std::cout<<"session: private atomic history, legal replay, specials/repetition, terminal, corruption and failed writes OK\n";

@@ -2,6 +2,8 @@
 #include "chess.hpp"
 #include <optional>
 namespace machess {
+struct ThinkLimit { int milliseconds, depth; };
+ThinkLimit think_limit(int level);
 struct EngineSettings {
     std::string executable; // empty: system Stockfish
     std::string profile = "stockfish", weights, identity;

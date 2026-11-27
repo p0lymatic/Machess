@@ -44,6 +44,8 @@ if get_option('tests')
   offline_test = executable('offline-test', 'tests/offline_test.cpp', link_with: [offline, engine, session, model, core], include_directories: inc, dependencies: [glib, json])
   test('offline persistence and online engine boundary', find_program('sh'), args: [files('scripts/uci-fixtures.sh'), meson.project_source_root() / 'tests/uci_fixture.py', offline_test], timeout: 20)
   stockfish_test = executable('stockfish-test', 'tests/stockfish_test.cpp', link_with: [offline, engine, session, model, core], include_directories: inc, dependencies: [glib, json])
+  crash_test = executable('crash-test', 'tests/crash_test.cpp', link_with: [offline, engine, session, model, core], include_directories: inc, dependencies: [glib, json])
+  test('SIGKILL durable continuation', find_program('python3'), args: [files('scripts/crash-fixtures.py'), crash_test, meson.project_source_root() / 'tests/uci_fixture.py'], timeout: 25)
   # Mandatory explicit smoke command: system engine is an optional package dependency.
 
 endif

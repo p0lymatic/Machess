@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,6 +26,16 @@ int main(int argc,char**argv) {
     else CHECK(!e.error.empty());
    }
    e.stop(); spin(e,[&]{return e.reaped();});
+  }
+  {
+    EngineSettings s;s.profile="maia1";s.executable=base+"/uci-maia";
+    s.weights=base+"/local weights ; literal.pb.gz";
+    {std::ofstream f(s.weights);f<<"fixture weights, not a Maia model";}
+    Uci compatible;compatible.start(s,21);spin(compatible,[&]{return compatible.ready() || !compatible.error.empty();});
+    CHECK(compatible.error.empty());Session game;game.mode="bot";game.engine=s;
+    compatible.search(game,21);spin(compatible,[&]{return compatible.has_result() || !compatible.error.empty();});
+    auto result=compatible.take();CHECK(result && result->uci=="e2e4");compatible.stop();spin(compatible,[&]{return compatible.reaped();});
+    unlink(s.weights.c_str());compatible.start(s,22);CHECK(!compatible.error.empty());
   }
   Uci absent; EngineSettings s;s.executable="/nonexistent/machess-stockfish";absent.start(s,1);CHECK(!absent.error.empty());
   int status; CHECK(waitpid(-1,&status,WNOHANG)==-1); // no zombie children left

@@ -4,8 +4,6 @@
 #include <functional>
 #include <map>
 namespace machess {
-struct ThinkLimit { int milliseconds, depth; };
-ThinkLimit think_limit(int level);
 struct EngineReply { unsigned generation; std::string uci; };
 // Polled from the GTK main loop; no synchronous reads/waits or shell.
 class Uci {
