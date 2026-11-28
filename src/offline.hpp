@@ -21,6 +21,7 @@ class Offline {
     const std::vector<std::string>& sans() const {return sans_;}
     bool bot_turn() const;
     bool can_human() const;
+    bool complete_online(const Session&);
     bool replace(const Session&); // archives previous file before atomic replacement
     bool human_move(const std::string&);
     bool finish(const std::string& terminal);

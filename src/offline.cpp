@@ -20,6 +20,11 @@ bool Offline::can_human() const {
 }
 void Offline::pause() {paused_=true;requested_=false;++generation_;engine_.stop();}
 void Offline::retry() {paused_=false;halted_=false;requested_=false;++generation_;engine_.stop();engine_.error.clear();error.clear();}
+bool Offline::complete_online(const Session& s) {
+    if(record_.mode!="online" || s.mode!="online" || s.online_id!=record_.online_id || s.owner!=record_.owner ||
+       s.terminal!="finished" || !confirmed_finish(s.server_status,s.server_winner)) return false;
+    pause();return commit(s);
+}
 bool Offline::replace(const Session& s) {
     bool was_paused=paused_, was_halted=halted_;
     pause();

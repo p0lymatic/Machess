@@ -10,6 +10,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 namespace machess {
+bool confirmed_finish(const std::string& status, const std::string& winner) {
+    if(winner!="" && winner!="white" && winner!="black") return false;
+    if(status=="mate" || status=="resign" || status=="cheat") return !winner.empty();
+    if(status=="draw" || status=="stalemate" || status=="insufficientMaterialClaim") return winner.empty();
+    return status=="outoftime" || status=="timeout" || status=="variantEnd" || status=="unknownFinish";
+}
 ThinkLimit think_limit(int l) {
     static const ThinkLimit levels[]={{80,2},{120,4},{180,6},{280,8},{450,10},{700,12},{1000,15},{1500,18}};
     if(l<1 || l>8) throw std::runtime_error("Неверный уровень");
@@ -47,9 +53,11 @@ Board Session::replay(std::vector<std::string>* sans) const {
     require(mode=="local" || mode=="bot" || mode=="online");
     require(terminal=="playing" || terminal=="draw" || terminal=="resigned" || terminal=="finished");
     require(engine.level>=1 && engine.level<=8 && (engine.profile=="stockfish" || engine.profile=="maia1"));
-    for(const auto& s:{engine.executable,engine.weights,engine.identity,online_id,owner}) require(safe_text(s,4096));
+    for(const auto& s:{engine.executable,engine.weights,engine.identity,online_id,owner,server_status,server_winner}) require(safe_text(s,4096));
     require(online_id.size()<=64 && owner.size()<=64);
-    require(mode!="online" || (!online_id.empty() && moves.empty()));
+    bool confirmed=mode=="online" && terminal=="finished" && confirmed_finish(server_status,server_winner);
+    require(mode!="online" || (!online_id.empty() && (confirmed || (moves.empty() && terminal=="playing" && server_status.empty() && server_winner.empty()))));
+    require(mode=="online" || (server_status.empty() && server_winner.empty()));
     require(safe_text(start_fen,128) && moves.size()<=4096);
     Board b=Board::from_fen(start_fen);
     // FEN parser normalizes; reject noncanonical and impossible starting positions.
@@ -77,7 +85,7 @@ Board Session::replay(std::vector<std::string>* sans) const {
         require(b.play(*m));
     }
     require(terminal!="draw" || b.claimable_draw() || !b.outcome().empty());
-    require(terminal!="finished" || !b.outcome().empty());
+    require(terminal!="finished" || confirmed || !b.outcome().empty());
     return b;
 }
 SessionStore::SessionStore(const std::string& path) {
@@ -119,7 +127,8 @@ std::optional<Session> SessionStore::load() const {
     try {
         require(json_parser_load_from_data(parser,data.data(),data.size(),nullptr) && !members.duplicate);
         auto root=json_parser_get_root(parser); require(root && JSON_NODE_HOLDS_OBJECT(root));
-        auto o=json_node_get_object(root); require(json_object_get_size(o)==17 && number(o,"version")==1);
+        auto o=json_node_get_object(root); auto version=number(o,"version");
+        require((version==1 && json_object_get_size(o)==17) || (version==2 && json_object_get_size(o)==19));
         Session s;
         s.mode=str(o,"mode"); s.start_fen=str(o,"fen",128); s.terminal=str(o,"terminal");
         s.human_white=boolean(o,"human_white"); s.flipped=boolean(o,"flipped");
@@ -130,6 +139,7 @@ std::optional<Session> SessionStore::load() const {
         require(number(o,"depth")== (s.engine.profile=="maia1"?0:limits.depth));
         require(number(o,"nodes")== (s.engine.profile=="maia1"?1:0));
         s.online_id=str(o,"online_id",64); s.owner=str(o,"owner",64);
+        if(version==2) {s.server_status=str(o,"server_status",32);s.server_winner=str(o,"server_winner",8);}
         auto n=json_object_get_member(o,"moves"); require(n && JSON_NODE_HOLDS_ARRAY(n));
         auto a=json_node_get_array(n); require(json_array_get_length(a)<=4096);
         for(guint i=0;i<json_array_get_length(a);i++) {
@@ -158,9 +168,9 @@ void SessionStore::save(const Session& s, bool replace) const {
         }
     } // Never overwrite a damaged or unsafe existing record.
     auto o=json_object_new();
-    json_object_set_int_member(o,"version",1);
+    json_object_set_int_member(o,"version",2);
     for(const auto& kv:std::vector<std::pair<const char*,std::string>>{{"mode",s.mode},{"fen",s.start_fen},{"terminal",s.terminal},
-        {"profile",s.engine.profile},{"executable",s.engine.executable},{"weights",s.engine.weights},{"identity",s.engine.identity},{"online_id",s.online_id},{"owner",s.owner}})
+        {"profile",s.engine.profile},{"executable",s.engine.executable},{"weights",s.engine.weights},{"identity",s.engine.identity},{"online_id",s.online_id},{"owner",s.owner},{"server_status",s.server_status},{"server_winner",s.server_winner}})
         json_object_set_string_member(o,kv.first,kv.second.c_str());
     json_object_set_boolean_member(o,"human_white",s.human_white); json_object_set_boolean_member(o,"flipped",s.flipped);
     json_object_set_int_member(o,"level",s.engine.level);

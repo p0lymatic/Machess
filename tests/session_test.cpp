@@ -53,6 +53,21 @@ int main() {
     }
     {std::ofstream out(dir+"/session.json");out<<good;}
   }
+  // Version 1 saves still load; the next atomic write migrates to version 2.
+  { std::ifstream f(dir+"/session.json");std::string v1((std::istreambuf_iterator<char>(f)),{});
+    v1.replace(v1.find("\"version\":2"),11,"\"version\":1");
+    for(auto field:{"server_status","server_winner"}) {
+      auto p=v1.find(std::string(",\"")+field+"\":\"\"");CHECK(p!=std::string::npos);
+      v1.erase(p,std::string(field).size()+6);
+    }
+    {std::ofstream out(dir+"/session.json");out<<v1;}
+    CHECK(store.load()->moves==s.moves);store.save(s);
+  }
+  Session confirmed;confirmed.mode="online";confirmed.online_id="abcd1234";confirmed.owner="fixture";
+  confirmed.moves={"e2e4"};confirmed.terminal="finished";
+  rejects([&]{store.save(confirmed);});confirmed.server_status="resign";confirmed.server_winner="black";
+  store.save(confirmed);auto online=*store.load();CHECK(online.moves==confirmed.moves && online.server_winner=="black");
+  CHECK(online.replay().fen()==confirmed.replay().fen());store.save(s);
   auto child=fork();CHECK(child>=0);
   if(child==0) {
     signal(SIGXFSZ,SIG_IGN);struct rlimit small{32,32};setrlimit(RLIMIT_FSIZE,&small);

@@ -4,6 +4,7 @@
 namespace machess {
 struct ThinkLimit { int milliseconds, depth; };
 ThinkLimit think_limit(int level);
+bool confirmed_finish(const std::string& status, const std::string& winner);
 struct EngineSettings {
     std::string executable; // empty: system Stockfish
     std::string profile = "stockfish", weights, identity;
@@ -15,6 +16,7 @@ struct Session {
     EngineSettings engine;
     std::vector<std::string> moves;
     std::string online_id, owner;
+    std::string server_status, server_winner; // only server-confirmed completed online history
     Board replay(std::vector<std::string>* sans = nullptr) const;
 };
 class SessionStore {

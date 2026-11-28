@@ -33,6 +33,12 @@ if get_option('tests')
   test('Board client lifecycle fixtures', find_program('python3'), args: [files('scripts/http_fixture.py'), client_test], timeout: 20)
 endif
 
+results = static_library('machess-result', 'src/result.cpp', include_directories: inc, dependencies: [glib, json])
+if get_option('tests')
+  result_test = executable('result-test', 'tests/result_test.cpp', link_with: [results, session, protocol, model, core], include_directories: inc, dependencies: [glib, json])
+  test('result identity and server terminal gate', result_test)
+endif
+
 engine = static_library('machess-engine', 'src/engine.cpp', include_directories: inc, dependencies: glib)
 if get_option('tests')
   engine_test = executable('engine-test', 'tests/engine_test.cpp', link_with: [engine, session, model, core], include_directories: inc, dependencies: [glib, json])
@@ -58,7 +64,7 @@ if hildon.found()
   ui_args += '-DHAVE_HILDON=1'
 endif
 machess = executable('machess', ['src/main.cpp', 'src/ui.cpp'],
-  include_directories: inc, link_with: [offline, engine, session, client, http, protocol, model, core],
+  include_directories: inc, link_with: [results, offline, engine, session, client, http, protocol, model, core],
   dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
