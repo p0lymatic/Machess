@@ -74,12 +74,29 @@ void App::sync_result() {
     }
     review_.set_live_online(online_ && !current_result());
     auto signature=result_signature();
+    if(signature.empty() && !reviewing_ && (!online_ || client_.game.live())) mate_armed_=true;
+    if(result_pending_) {
+        auto now=monotonic_ms();
+        gtk_widget_queue_draw(canvas_);
+        if(!mate_.active(now)) {result_pending_=false;mate_.cancel();show_result();update();}
+    }
     if(!signature.empty() && result_seen_.empty()) {
         result_seen_=signature;
-        if(!reviewing_) {animation_.finish();show_result();update();}
+        if(!reviewing_) {
+            auto r=current_result();
+            if(mate_armed_ && (online_ || mate_move_) && r && r->mate && board().outcome()=="Мат" && config_.motion!="off") {
+                int king=-1;
+                for(int s=0;s<64;s++) if(board().at(s)==(board().white()?'K':'k')) king=s;
+                // Last move lands before the king begins its independent visual effect.
+                auto start=animation_.active(monotonic_ms())?animation_.start_ms+animation_.duration:monotonic_ms();
+                mate_.start(king,start,config_.duration,config_.motion);result_pending_=true;
+            } else {animation_.finish();show_result();}
+            mate_armed_=false;mate_move_=false;update();
+        }
     }
 }
 void App::show_result() {
+    if(result_pending_) return;
     auto r=current_result();if(!r) return;
     if(result_panel_) {gtk_window_present(GTK_WINDOW(result_panel_));return;}
     auto d=gtk_dialog_new_with_buttons("Результат",GTK_WINDOW(window_),GTK_DIALOG_DESTROY_WITH_PARENT,
@@ -121,6 +138,7 @@ void App::show_review() {
         s.mode="online";s.start_fen=client_.game.initial_fen=="startpos"?Board().fen():client_.game.initial_fen;
         s.moves=client_.game.moves;s.terminal="finished";s.server_status=client_.game.status;s.server_winner=client_.game.winner;
     }
+    cancel_mate();
     review_.set_live_online(false);offline_->pause();
     if(!review_.open(s)) {report(review_.error);return;}
     if(result_panel_) gtk_widget_destroy(result_panel_);

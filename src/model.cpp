@@ -131,8 +131,8 @@ bool Animation::active(int64_t now) const {
 namespace {
 constexpr double seeds[9][2]={{72,25},{52,50},{91,53},{37,76},{72,78},{108,76},{43,111},{74,110},{103,111}};
 // Fixed per-shard variation: deterministic across interruption, resize and repaint.
-constexpr double drift[9]={-.52,-.29,-.02,.32,-.83,.10,.73,-.91,-.30};
-constexpr double twist[9]={-.69,-.54,.52,.77,.98,-.06,-.82,.14,-.42};
+constexpr double drift[9]={-.523675625,.539833346,-.017568052,-.964813477,-.899849451,.419460025,.372070879,.415582592,-.610195469};
+constexpr double twist[9]={-.693713846,-.543070630,-.503961905,.960379740,-.312127953,.130129448,-.384116084,-.139099211,.756466635};
 }
 int porcelain_shard(double x,double y) {
     int best=0;double distance=1e30;
@@ -144,13 +144,13 @@ void MateAnimation::start(int sq,int64_t now,int ms,const std::string& style) {
     square=sq;start_ms=now;duration=std::max(1,ms)*4;mode=style;enabled=style!="off";
 }
 bool MateAnimation::active(int64_t now) const {return enabled && now<start_ms+duration;}
-ShardPose MateAnimation::sample(int shard,int64_t now) const {
+ShardPose MateAnimation::sample(int shard,int64_t now,double center_x) const {
     double t=std::clamp(double(now-start_ms)/duration,0.,1.);
     double amount=mode=="soft"?.28:1.;
     // Brief anticipation; then the approved style0 lift, quadratic fall and late fade.
     if(t<.102) return {amount*1.4*std::sin(t/.102*6.283185),0,0,1};
     double u=(t-.102)/.898;
-    return {amount*((seeds[shard][0]-72)*.9+drift[shard]*18)*(1-std::pow(1-u,2)),
+    return {amount*(((center_x<0?seeds[shard][0]:center_x)-72)*.9+drift[shard]*18)*(1-std::pow(1-u,2)),
         amount*(-27*std::sin(3.141592653589793*u)+86*u*u),
         amount*twist[shard]*115*u*3.141592653589793/180,
         u<.76?1:std::max(0.,(1-u)/.24)};

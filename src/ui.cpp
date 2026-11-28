@@ -119,6 +119,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
             }
             assets_[key] = surface;
         }
+    cache_shards();
 #ifdef HAVE_HILDON
     window_ = hildon_window_new();
     hildon_program_add_window(hildon_program_get_instance(), HILDON_WINDOW(window_));
@@ -209,7 +210,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
                      }),
                      this);
     client_.on_change = [this] {
-        if(online_ && client_.game.live()) {leave_review();review_.set_live_online(true);}
+        if(online_ && client_.game.live()) {mate_armed_=true;leave_review();review_.set_live_online(true);}
         if (online_) {
             if (client_.game.last_animation) {
                 auto m = *client_.game.last_animation;
@@ -244,6 +245,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         last_ = Move{square(u.substr(0, 2)), square(u.substr(2, 2)), u.size() == 5 ? u[4] : char(0)};
     }
     result_seen_=result_signature();
+    mate_armed_=result_seen_.empty() && !online_;
     update();
     gtk_widget_show_all(window_);
     gtk_widget_grab_focus(canvas_);
@@ -277,6 +279,7 @@ App::~App() {
         g_source_remove(smoke_timeout_);
     if (window_)
         gtk_widget_destroy(window_);
+    for(auto& kv:shards_) for(auto surface:kv.second) cairo_surface_destroy(surface);
     for (auto &kv : assets_)
         cairo_surface_destroy(kv.second);
 }
@@ -370,8 +373,9 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
         rook_from = flight.move.to > flight.move.from ? flight.move.from + 3 : flight.move.from - 4;
         rook_to = flight.move.to > flight.move.from ? flight.move.from + 1 : flight.move.from - 1;
     }
+    bool shattering=!reviewing_ && &b==&board() && mate_.active(monotonic_ms());
     for (int s = 0; s < 64; s++)
-        if (b.at(s) != '.' && !(moving && (s == flight.move.to || s == rook_to))) {
+        if (!(shattering && s==mate_.square) && b.at(s) != '.' && !(moving && (s == flight.move.to || s == rook_to))) {
             auto [px, py] = xy(s);
             piece(cr, b.at(s), px + cell * .06, py + cell * .06, cell * .88);
         }
@@ -396,6 +400,10 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
         if (rook_to >= 0)
             draw_flight(rook_from, rook_to, std::isupper(flight.piece) ? 'R' : 'r', false);
         draw_flight(flight.move.from, flight.move.to, flight.piece, true);
+    }
+    if(shattering) {
+        auto [px,py]=xy(mate_.square);
+        draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88);
     }
     for (int i = 0; i < 8; i++) {
         text(cr, std::string(1, char('a' + (flip ? 7 - i : i))), x + i * cell + cell * .43,
@@ -583,6 +591,7 @@ void App::offline_changed() {
         if (m.promotion) p = offline_->board().white() ? 'p' : 'P';
         last_ = m;
         animation_.start(m, p, monotonic_ms(), config_.duration, config_.motion);
+        mate_move_=offline_->board().outcome()=="Мат";
         offline_->applied.reset();
         selected_ = -1;
         move_scroll_ = 0;
@@ -599,6 +608,7 @@ void App::update() {
     gtk_widget_queue_draw(canvas_);
 }
 void App::local_game() {
+    cancel_mate();
     leave_review();
     Session s; s.flipped = flipped_;
     if (!offline_->replace(s)) {report(offline_->error); return;}
@@ -607,6 +617,7 @@ void App::local_game() {
     message_.clear(); move_scroll_ = 0; update();
 }
 void App::flip_board() {
+    cancel_mate();
     if (!offline_->flip(!flipped_)) {report(offline_->error);return;}
     animation_.finish(); flipped_ = !flipped_; selected_ = -1; message_.clear();update();
 }
@@ -615,6 +626,7 @@ bool App::open_online(const std::string& id, const std::string& color) {
     Session s; s.mode="online"; s.online_id=id; s.owner=client_.account_id; s.flipped=color=="black";
     // The controller cancels/reaps UCI before any Board API game can be opened.
     if (!offline_->replace(s)) {report(offline_->error);return false;}
+    cancel_mate();mate_armed_=false;
     online_=true; result_seen_.clear();message_.clear();selected_=-1;last_.reset();animation_.finish();flipped_=s.flipped;
     client_.open_game(id);update();return true;
 }
@@ -667,7 +679,7 @@ void App::bot_dialog(bool configure) {
             if (ok) {
                 a->leave_review();
                 a->client_.close_game();a->online_ = false;a->message_.clear();a->selected_ = -1;
-                a->animation_.finish();a->flipped_ = a->offline_->record().flipped;
+                a->cancel_mate();a->animation_.finish();a->flipped_ = a->offline_->record().flipped;
                 if (!b->configure) {a->last_.reset();a->result_seen_.clear();}
                 a->update();
             } else a->report(a->offline_->error);
@@ -1178,7 +1190,8 @@ gboolean App::tick(gpointer p) {
             a->preview_animation_.finish();
             gtk_widget_queue_draw(a->preview_);
         }
-        if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
+        if(a->offline_smoke_.rfind("motion-",0)==0) a->motion_smoke_tick();
+        else if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
         else if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
         else if (a->smoke_) a->smoke_tick();
     } catch (const std::exception &e) {
@@ -1312,6 +1325,7 @@ void App::results_smoke_tick() {
         smoke_click("d1");smoke_click("d7");check(offline_->record().moves.size()==39,"actual native Qd7 committed once");
         check(offline_->sans().back()=="Qd7#" && current_result()->title=="Победа","actual mate result");smoke_step_=1;
     } else if(smoke_step_==1) {
+        if(result_pending_)return;
         check(result_panel_,"actual game opens result once");capture_board("mate-final-board.png");capture(result_panel_,"mate-win.png");
         auto button=gtk_dialog_get_widget_for_response(GTK_DIALOG(result_panel_),1);gtk_button_clicked(GTK_BUTTON(button));
         check(reviewing_ && review_.running() && !offline_->engine_active(),"native result opens separate analysis");

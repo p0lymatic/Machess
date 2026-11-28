@@ -28,6 +28,13 @@ class App {
     std::optional<Move> last_;
     Animation animation_, preview_animation_;
     Board preview_board_;
+    MateAnimation mate_;
+    bool mate_armed_=false, mate_move_=false, result_pending_=false;
+    std::map<std::string, std::vector<cairo_surface_t*>> shards_;
+    void cache_shards();
+    void draw_mate(cairo_t*, char, double, double, double);
+    void cancel_mate();
+    void motion_smoke_tick();
     bool online_ = false, flipped_ = false;
     int selected_ = -1, move_scroll_ = 0;
     std::map<std::string, cairo_surface_t *> assets_;

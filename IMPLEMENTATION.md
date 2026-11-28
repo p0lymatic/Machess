@@ -486,3 +486,37 @@ online flow проверен только официально совмести�
 шахматный вердикт; результаты кешируются в памяти и после перезапуска считаются
 заново. PKCE остаётся прежним отдельным ограничением; безопасный token-file
 flow не изменялся. CODEX_RESULT.md сохранён без наших правок. Push не выполнялся.
+
+## Porcelain checkmate slice (2026-11-28)
+
+Approved `design/checkmate-motion/reference-render.py`, style0: nine irregular
+Voronoi regions of the existing king raster, cached for all three sets and both
+colors. No SVG parsing or alpha-bound scan per frame. Brief anticipation,
+nonlinear spread/lift, quadratic fall, per-shard rotation, late fade and alpha
+shadow use monotonic time. Soft reduces movement/rotation; off skips the effect.
+The last move lands before the effect, and the result dialog waits for it.
+Only a newly applied local/bot mate or a newly confirmed server mate after an
+observed live game starts it. Initial completed online games, restored saves,
+checks, draws and review navigation do not. Flip/new game/review cancel the
+visual state and deferred dialog. No king removal or save rewrite for the effect.
+
+Test-first model RED: `artifacts/mate-red.log`; native linkage RED for the new
+render path: `artifacts/mate-native-red.log`. GREEN: `artifacts/mate-tests.log`
+(12/12 suites), `artifacts/mate-native.log` (six native scenarios, exact raster
+reconstruction 6x9, cancellation and offline server-shaped NDJSON fixtures),
+`artifacts/mate-review-regression.log` (all eight results/review scenarios,
+including real Stockfish 20.Qd7# review). Commands, exit 0:
+
+```
+scripts/container.sh scripts/input-motion-smoke.sh
+scripts/container.sh scripts/results-review-smoke.sh
+scripts/container.sh meson test -C build --print-errorlogs --num-processes 2
+```
+
+Real GTK2/Xvfb 800x480 frames are in `artifacts/input-motion/native/`.
+`artifacts/input-motion/porcelain-native.mp4` is an 8fps preview assembled from
+native window captures (capture overhead makes it a sampled preview, not a
+performance measurement). Compared with the approved study and v3 PNGs: native
+400px centered board, player panel left, moves right, native compact header,
+no fake OS chrome. Desktop fallback only; no Maemo hardware/authenticated
+Lichess claim.

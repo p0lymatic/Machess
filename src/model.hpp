@@ -39,7 +39,7 @@ struct MateAnimation {
     bool enabled=false;
     void start(int sq, int64_t now, int ms, const std::string& style);
     bool active(int64_t now) const;
-    ShardPose sample(int shard, int64_t now) const;
+    ShardPose sample(int shard, int64_t now, double center_x=-1) const;
     void cancel() {enabled=false;square=-1;}
 };
 struct Clock {
