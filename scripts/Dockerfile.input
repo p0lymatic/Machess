@@ -1,0 +1,5 @@
+# Small WM only for actual EWMH fullscreen verification; never changes host services.
+FROM machess-build:bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends openbox x11-utils \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /work

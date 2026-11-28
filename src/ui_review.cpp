@@ -138,7 +138,7 @@ void App::show_review() {
         s.mode="online";s.start_fen=client_.game.initial_fen=="startpos"?Board().fen():client_.game.initial_fen;
         s.moves=client_.game.moves;s.terminal="finished";s.server_status=client_.game.status;s.server_winner=client_.game.winner;
     }
-    cancel_mate();
+    cancel_mate();keyboard_.reset();key_feedback_.clear();
     review_.set_live_online(false);offline_->pause();
     if(!review_.open(s)) {report(review_.error);return;}
     if(result_panel_) gtk_widget_destroy(result_panel_);

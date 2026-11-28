@@ -15,6 +15,7 @@ bool BoardInput::escape() {
     bool had=!buffer.empty() || overflow_;buffer.clear();overflow_=false;return had;
 }
 void BoardInput::arrow(int dx,int dy,bool flipped) {
+    escape();
     int file=std::clamp(cursor%8+(flipped?-dx:dx),0,7);
     int rank=std::clamp(cursor/8+(flipped?dy:-dy),0,7);
     cursor=rank*8+file;visible=true;

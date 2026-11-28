@@ -156,6 +156,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
               [this] {
                   flip_board();
               }},
+             {"Полный экран", [this] {toggle_fullscreen();}},
              {"Действия", [this] { show_menu(nullptr); }}})
         hildon_app_menu_append(native_menu, GTK_BUTTON(action(item.first, item.second)));
     hildon_window_set_app_menu(HILDON_WINDOW(window_), native_menu);
@@ -168,27 +169,20 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     gtk_widget_add_events(canvas_, GDK_BUTTON_PRESS_MASK | GDK_SCROLL_MASK | GDK_KEY_PRESS_MASK);
     g_signal_connect(canvas_, "expose-event", G_CALLBACK(expose), this);
     g_signal_connect(canvas_, "button-press-event", G_CALLBACK(button), this);
-    g_signal_connect(canvas_, "key-press-event",
-                     G_CALLBACK(+[](GtkWidget *, GdkEventKey *e, gpointer p) -> gboolean {
-                         auto a = static_cast<App *>(p);
-                         if(a->reviewing_) {
-                             if(e->keyval==GDK_Left) a->select_review(a->review_ply_-1);
-                             else if(e->keyval==GDK_Right) a->select_review(a->review_ply_+1);
-                             else if(e->keyval==GDK_Home) a->select_review(0);
-                             else if(e->keyval==GDK_End) a->select_review(a->review_.game().moves.size());
-                             else if(e->keyval==GDK_Escape) a->leave_review();
-                             else return FALSE;
-                             return TRUE;
-                         }
-                         if (e->keyval == GDK_Escape) {
-                             a->selected_ = -1;
-                             a->animation_.finish();
-                             a->update();
-                             return TRUE;
-                         }
-                         return FALSE;
-                     }),
-                     this);
+    g_signal_connect(canvas_, "key-press-event", G_CALLBACK(+[](GtkWidget*,GdkEventKey* e,gpointer p)->gboolean {
+        return static_cast<App*>(p)->board_key(e);
+    }),this);
+    g_signal_connect(window_, "key-press-event", G_CALLBACK(+[](GtkWidget*,GdkEventKey* e,gpointer p)->gboolean {
+        return static_cast<App*>(p)->window_key(e);
+    }),this);
+    g_signal_connect(window_, "window-state-event", G_CALLBACK(+[](GtkWidget*,GdkEventWindowState* e,gpointer p)->gboolean {
+        auto a=static_cast<App*>(p);
+        if(e->changed_mask&GDK_WINDOW_STATE_FULLSCREEN) {
+            a->fullscreen_.observe(e->new_window_state&GDK_WINDOW_STATE_FULLSCREEN);
+            a->config_.fullscreen=a->fullscreen_.actual;a->save_config();
+        }
+        return FALSE;
+    }),this);
     g_signal_connect(canvas_, "scroll-event",
                      G_CALLBACK(+[](GtkWidget *, GdkEventScroll *e, gpointer p) -> gboolean {
                          auto a = static_cast<App *>(p);
@@ -249,6 +243,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     update();
     gtk_widget_show_all(window_);
     gtk_widget_grab_focus(canvas_);
+    if(config_.fullscreen)request_fullscreen(true);
     timer_ = g_timeout_add(16, tick, this);
     if (smoke_)
         smoke_timeout_ = g_timeout_add_seconds(
@@ -429,6 +424,7 @@ void App::draw(cairo_t *cr, int w, int h) {
     else {
         text(cr, "Загрузка партии…", bx_ + 24, by_ + size / 2, 22, "#cccccc", size - 48);
     }
+    if(loaded)draw_keyboard(cr);
     bool topwhite = flipped_, bottomwhite = !flipped_;
     auto player = [&](bool white, double y) {
         std::string name = online_ ? (white ? (client_.game.white_name.empty()?"Белые":client_.game.white_name) : (client_.game.black_name.empty()?"Чёрные":client_.game.black_name))
@@ -506,13 +502,14 @@ gboolean App::expose(GtkWidget *w, GdkEventExpose *, gpointer p) {
 gboolean App::button(GtkWidget *, GdkEventButton *e, gpointer p) {
     auto a = static_cast<App *>(p);
     if (e->button == 3) {
-        a->selected_ = -1;
+        a->selected_ = -1;a->keyboard_.reset();a->key_feedback_.clear();
         a->update();
         return TRUE;
     }
     if (e->button != 1)
         return FALSE;
     gtk_widget_grab_focus(a->canvas_);
+    a->keyboard_.reset();a->key_feedback_.clear();
     if(a->reviewing_) {
         double right=a->bx_+8*a->cell_+28;
         int row=int((e->y-a->by_-42)/29);
@@ -528,10 +525,8 @@ gboolean App::button(GtkWidget *, GdkEventButton *e, gpointer p) {
         a->profile(e->y > a->by_ + a->cell_ * 4 ? !a->flipped_ : a->flipped_);
     return TRUE;
 }
-void App::click(int sq) {
-    if(reviewing_) return;
-    if ((online_ && !client_.can_play()) || (!online_ && !offline_->can_human()))
-        return;
+void App::click(int sq, char promotion) {
+    if(!can_input())return;
     auto &b = board();
     char p = b.at(sq);
     bool own = p != '.' && bool(std::isupper(p)) == b.white();
@@ -547,7 +542,11 @@ void App::click(int sq) {
                 choices.push_back(m);
         if (!choices.empty()) {
             Move move = choices[0];
-            if (choices.size() > 1) {
+            if(promotion) {
+                auto choice=std::find_if(choices.begin(),choices.end(),[&](Move m){return m.promotion==promotion;});
+                if(choice==choices.end())return;
+                move=*choice;
+            } else if (choices.size() > 1) {
                 auto d = gtk_dialog_new_with_buttons("Превращение", GTK_WINDOW(window_),
                                                      GTK_DIALOG_MODAL, "Отмена",
                                                      GTK_RESPONSE_CANCEL, nullptr);
@@ -569,6 +568,7 @@ void App::click(int sq) {
     update();
 }
 void App::handle_move(Move m) {
+    if(!can_input())return;
     selected_ = -1;
     message_.clear();
     move_scroll_ = 0;
@@ -608,6 +608,7 @@ void App::update() {
     gtk_widget_queue_draw(canvas_);
 }
 void App::local_game() {
+    keyboard_.reset();key_feedback_.clear();
     cancel_mate();
     leave_review();
     Session s; s.flipped = flipped_;
@@ -617,11 +618,13 @@ void App::local_game() {
     message_.clear(); move_scroll_ = 0; update();
 }
 void App::flip_board() {
+    keyboard_.reset();key_feedback_.clear();
     cancel_mate();
     if (!offline_->flip(!flipped_)) {report(offline_->error);return;}
     animation_.finish(); flipped_ = !flipped_; selected_ = -1; message_.clear();update();
 }
 bool App::open_online(const std::string& id, const std::string& color) {
+    keyboard_.reset();key_feedback_.clear();
     leave_review();review_.set_live_online(true);
     Session s; s.mode="online"; s.online_id=id; s.owner=client_.account_id; s.flipped=color=="black";
     // The controller cancels/reaps UCI before any Board API game can be opened.
@@ -679,6 +682,7 @@ void App::bot_dialog(bool configure) {
             if (ok) {
                 a->leave_review();
                 a->client_.close_game();a->online_ = false;a->message_.clear();a->selected_ = -1;
+                a->keyboard_.reset();a->key_feedback_.clear();
                 a->cancel_mate();a->animation_.finish();a->flipped_ = a->offline_->record().flipped;
                 if (!b->configure) {a->last_.reset();a->result_seen_.clear();}
                 a->update();
@@ -738,7 +742,12 @@ void App::show_menu(GtkWidget *anchor) {
         gtk_dialog_new_with_buttons("Machess", GTK_WINDOW(window_), GTK_DIALOG_DESTROY_WITH_PARENT,
                                     "Закрыть", GTK_RESPONSE_CLOSE, nullptr);
     gtk_window_set_default_size(GTK_WINDOW(d), 340, -1);
-    auto box = GTK_DIALOG(d)->vbox;
+    auto scroll=gtk_scrolled_window_new(nullptr,nullptr);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),GTK_POLICY_NEVER,GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_size_request(scroll,-1,std::min(360,gdk_screen_get_height(gtk_widget_get_screen(window_))-120));
+    pack(GTK_DIALOG(d)->vbox,scroll,true);
+    auto box=gtk_vbox_new(FALSE,6);
+    gtk_scrolled_window_add_with_viewport(GTK_SCROLLED_WINDOW(scroll),box);
     gtk_container_set_border_width(GTK_CONTAINER(box), 10);
     gtk_box_set_spacing(GTK_BOX(box), 6);
     auto add = [&](const char *s, std::function<void()> f) {
@@ -747,6 +756,7 @@ void App::show_menu(GtkWidget *anchor) {
                  f();
              }));
     };
+    add(fullscreen_.actual?"Выйти из полного экрана":"На весь экран",[this]{toggle_fullscreen();});
     if(current_result()) {
         add("Результат", [this] {show_result();});
         add("Разбор", [this] {show_review();});
@@ -1190,7 +1200,8 @@ gboolean App::tick(gpointer p) {
             a->preview_animation_.finish();
             gtk_widget_queue_draw(a->preview_);
         }
-        if(a->offline_smoke_.rfind("motion-",0)==0) a->motion_smoke_tick();
+        if(a->offline_smoke_.rfind("keyboard",0)==0 || a->offline_smoke_.rfind("fullscreen",0)==0) a->input_smoke_tick();
+        else if(a->offline_smoke_.rfind("motion-",0)==0) a->motion_smoke_tick();
         else if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
         else if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
         else if (a->smoke_) a->smoke_tick();

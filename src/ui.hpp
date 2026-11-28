@@ -3,6 +3,7 @@
 #include "offline.hpp"
 #include "review.hpp"
 #include "result.hpp"
+#include "input.hpp"
 #include <memory>
 #include <cairo.h>
 #include <gtk/gtk.h>
@@ -19,6 +20,18 @@ class App {
     bool reviewing_=false;
     int review_ply_=0, review_scroll_=0;
     std::string result_seen_, displayed_status_;
+    BoardInput keyboard_;
+    FullscreenState fullscreen_;
+    std::string key_feedback_;
+    bool can_input() const;
+    bool modal_open() const;
+    bool board_key(GdkEventKey*);
+    bool window_key(GdkEventKey*);
+    void toggle_fullscreen();
+    void request_fullscreen(bool);
+    void draw_keyboard(cairo_t*);
+    void input_smoke_tick();
+    void smoke_key(GtkWidget*, guint, GdkModifierType state=GdkModifierType(0));
     Config config_;
     std::string config_path_, message_, lobby_signature_;
     Client client_;
@@ -65,7 +78,7 @@ class App {
     void draw_board(cairo_t *, const Board &, double, double, double, bool, const Animation &, int,
                     const std::optional<Move> &);
     void piece(cairo_t *, char, double, double, double, double = 1, double = 1);
-    void click(int square);
+    void click(int square, char promotion=0);
     void handle_move(Move);
     void update();
     void local_game();
