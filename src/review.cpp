@@ -54,6 +54,19 @@ void Review::tick() {
         catch(const std::exception& e) {error=e.what();cancel();}
     }
 }
+AccuracySummary Review::summary(bool white) const {
+    AccuracySummary s;
+    for(size_t i=0;i<whites_.size();i++) {
+        if(whites_[i]!=white) continue;
+        ++s.total;
+        auto q=quality(i);if(!q) continue;
+        ++s.evaluated;++s.categories[int(*q)];
+        if(forced_[i]) {++s.forced;continue;}
+        ++s.scored;
+        s.sum+=move_accuracy(evaluations_[i]->score,evaluations_[i+1]->score,white);
+    }
+    return s;
+}
 std::optional<Quality> Review::quality(size_t ply) const {
     if(ply>=game_.moves.size() || !evaluations_[ply] || !evaluations_[ply+1]) return {};
     return classify(*evaluations_[ply],*evaluations_[ply+1],whites_[ply],game_.moves[ply],forced_[ply],mates_[ply]);

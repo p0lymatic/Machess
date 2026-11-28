@@ -38,6 +38,8 @@ for line in sys.stdin:
             black=position.endswith('moves e2e4')
             if mode=='reviewpartialcrash' and black: sys.exit(4)
             move='e7e5' if black else 'e2e4'
+            if mode=='reviewfen':
+                move='h8g7' if '7k/6Q1/' in position else ('g1f3' if position.endswith('moves e7e5') else 'e7e5')
             score=-20 if black else 30
             time.sleep(.04)
             print(f'info depth 12 multipv 1 score cp {score} pv {move}',flush=True)

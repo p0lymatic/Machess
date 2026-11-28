@@ -1,6 +1,16 @@
 #pragma once
 #include "engine.hpp"
+#include <array>
 namespace machess {
+struct AccuracySummary {
+    size_t total=0, evaluated=0, scored=0, forced=0;
+    double sum=0;
+    std::array<size_t,8> categories{};
+    std::optional<double> accuracy() const {
+        if(!scored) return {};
+        return sum/scored;
+    }
+};
 // In-memory versioned cache only: never writes to the game save or imports scores.
 class Review {
     Uci engine_;
@@ -26,6 +36,7 @@ class Review {
     const auto& evaluations() const {return evaluations_;}
     const auto& game() const {return game_;}
     const auto& key() const {return key_;}
+    AccuracySummary summary(bool white) const;
     std::optional<Quality> quality(size_t ply) const;
 };
 } // namespace machess
