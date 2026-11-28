@@ -1,6 +1,10 @@
 # Third-party notices
 
-Machess application and authored alternative piece shapes/motion: MIT, see LICENSE.
+Machess application, authored alternative piece shapes/motion and Cairo result/review
+badges: MIT, see LICENSE. Result/review vectors and the approximate move-quality
+heuristic are original; no proprietary review assets or classification algorithm
+are included. Stockfish is an external optional UCI executable, not bundled or
+linked into Machess; its own license/distribution remains separate.
 
 `data/pieces/classic-*.svg` reproduces the geometry of Colin M. L. Burnett's
 chess pieces, extracted from the approved `design/reference-v3/assets.js`.

@@ -22,6 +22,9 @@ int main() {
   after.score.value=-600;CHECK(classify(before,after,true,"d2d4",false,false)==Quality::Blunder);
   before.score.value=-50;before.pv={"e7e5"};after.score.value=600;
   CHECK(classify(before,after,false,"d7d5",false,false)==Quality::Blunder);
+  before.score={false,0,false};before.pv={"e2e4"};after.score={false,-100,false};
+  CHECK(classify(before,after,true,"d2d4",false,false)==Quality::Inaccuracy);
+  after.score.value=-200;CHECK(classify(before,after,true,"d2d4",false,false)==Quality::Mistake);
   before.score={true,3,true};after.score={false,1500,false};before.pv={"e2e4"};
   CHECK(classify(before,after,true,"e2e4",false,false)!=Quality::Best); // missed forced mate
   after.score={true,-2,false};CHECK(classify(before,after,true,"e2e4",false,false)==Quality::Blunder);
