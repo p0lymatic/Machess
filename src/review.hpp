@@ -12,6 +12,7 @@ class Review {
     bool running_=false, live_online_=false;
     std::string key_, source_key_;
   public:
+    explicit Review(int deadline_ms=8000):engine_(deadline_ms) {}
     std::string error, identity;
     bool open(const Session&, const std::string& executable="");
     void cancel();

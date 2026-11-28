@@ -135,6 +135,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     gtk_container_add(GTK_CONTAINER(window_), root);
 #ifndef HAVE_HILDON
     auto header = gtk_hbox_new(FALSE, 8);
+    normal_header_=header;
     gtk_container_set_border_width(GTK_CONTAINER(header), 4);
     title_ = label("Machess · Локальная партия");
     pack(header, title_, true);
@@ -158,6 +159,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     hildon_window_set_app_menu(HILDON_WINDOW(window_), native_menu);
     gtk_widget_show_all(GTK_WIDGET(native_menu));
 #endif
+    install_review_header(root);
     canvas_ = gtk_drawing_area_new();
     gtk_widget_set_can_focus(canvas_, TRUE);
     pack(root, canvas_, true);
@@ -167,6 +169,15 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     g_signal_connect(canvas_, "key-press-event",
                      G_CALLBACK(+[](GtkWidget *, GdkEventKey *e, gpointer p) -> gboolean {
                          auto a = static_cast<App *>(p);
+                         if(a->reviewing_) {
+                             if(e->keyval==GDK_Left) a->select_review(a->review_ply_-1);
+                             else if(e->keyval==GDK_Right) a->select_review(a->review_ply_+1);
+                             else if(e->keyval==GDK_Home) a->select_review(0);
+                             else if(e->keyval==GDK_End) a->select_review(a->review_.game().moves.size());
+                             else if(e->keyval==GDK_Escape) a->leave_review();
+                             else return FALSE;
+                             return TRUE;
+                         }
                          if (e->keyval == GDK_Escape) {
                              a->selected_ = -1;
                              a->animation_.finish();
@@ -179,6 +190,10 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     g_signal_connect(canvas_, "scroll-event",
                      G_CALLBACK(+[](GtkWidget *, GdkEventScroll *e, gpointer p) -> gboolean {
                          auto a = static_cast<App *>(p);
+                         if(a->reviewing_) {
+                             a->review_scroll_=std::max(0,a->review_scroll_+(e->direction==GDK_SCROLL_UP?-2:2));
+                             a->update();return TRUE;
+                         }
                          a->move_scroll_ = std::max(
                              0, a->move_scroll_ + (e->direction == GDK_SCROLL_UP ? 2 : -2));
                          a->update();
@@ -193,6 +208,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
                      }),
                      this);
     client_.on_change = [this] {
+        if(online_ && client_.game.live()) {leave_review();review_.set_live_online(true);}
         if (online_) {
             if (client_.game.last_animation) {
                 auto m = *client_.game.last_animation;
@@ -226,13 +242,14 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         auto u = offline_->record().moves.back();
         last_ = Move{square(u.substr(0, 2)), square(u.substr(2, 2)), u.size() == 5 ? u[4] : char(0)};
     }
+    result_seen_=result_signature();
     update();
     gtk_widget_show_all(window_);
     gtk_widget_grab_focus(canvas_);
     timer_ = g_timeout_add(16, tick, this);
     if (smoke_)
         smoke_timeout_ = g_timeout_add_seconds(
-            30,
+            offline_smoke_=="mate-review"?60:30,
             +[](gpointer p) -> gboolean {
                 auto a = static_cast<App *>(p);
                 a->smoke_result_ = 1;
@@ -250,6 +267,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     }
 }
 App::~App() {
+    review_.cancel();
     offline_->pause();
     client_.on_change = {};
     if (timer_)
@@ -394,8 +412,9 @@ void App::draw(cairo_t *cr, int w, int h) {
     by_ = (h - size) / 2 - 2;
     double left = 16, right = bx_ + size + 28, side = bx_ - 40, right_width = w - right - 16,
            top = by_ + 4;
+    if(reviewing_) {draw_review(cr,w,h);return;}
     auto &b = board();
-    bool loaded = !online_ || client_.game.loaded;
+    bool loaded = !online_ || client_.game.loaded || offline_->record().completed();
     if (loaded)
         draw_board(cr, b, bx_, by_, size, flipped_, animation_, selected_, last_);
     else {
@@ -403,7 +422,7 @@ void App::draw(cairo_t *cr, int w, int h) {
     }
     bool topwhite = flipped_, bottomwhite = !flipped_;
     auto player = [&](bool white, double y) {
-        std::string name = online_ ? (white ? client_.game.white_name : client_.game.black_name)
+        std::string name = online_ ? (white ? (client_.game.white_name.empty()?"Белые":client_.game.white_name) : (client_.game.black_name.empty()?"Чёрные":client_.game.black_name))
                                    : offline_->record().mode == "bot" ? (white == offline_->record().human_white ? "Вы" : offline_->record().engine.profile == "maia1" ? "Maia1" : "Stockfish") : (white ? "Белые" : "Чёрные");
         text(cr, white ? "БЕЛЫЕ" : "ЧЁРНЫЕ", left, y, 13, "#aaaaaa", side);
         rect(cr, left, y + 30, 38, 38, config_.accent, .18);
@@ -411,11 +430,11 @@ void App::draw(cairo_t *cr, int w, int h) {
              left + 10, y + 32, 26, config_.accent, 32);
         text(cr, name, left + 48, y + 28, 22, "#eeeeee", side - 45);
         text(cr, online_ ? "Lichess" : offline_->record().mode == "bot" && white != offline_->record().human_white ? "На устройстве" : "За устройством", left, y + 79, 16, "#aaaaaa", side);
-        if (online_ && loaded)
+        if (online_ && client_.game.loaded)
             text(cr, clock_text(client_.game.clock.remaining(white, monotonic_ms())), left, y + 113,
                  40, b.white() == white ? config_.accent : "#eeeeee", side);
         else
-            text(cr, "Без часов", left, y + 120, 23, "#dddddd", side);
+            text(cr, online_?"Часы не сохранены":"Без часов", left, y + 120, 23, "#dddddd", side);
     };
     player(topwhite, top);
     rect(cr, left, by_ + size * .50, side + 8, 1, "#363636");
@@ -424,7 +443,7 @@ void App::draw(cairo_t *cr, int w, int h) {
     text(cr, online_ ? "Lichess" : offline_->record().mode == "bot" ? "Компьютер" : "Локально", right, top + 27, 23, "#eeeeee", right_width);
     text(cr, online_ ? "Board API" : offline_->record().mode == "bot" ? (offline_->record().engine.profile == "maia1" ? "Maia1 · CPU" : "Уровень " + std::to_string(offline_->record().engine.level)) : "Два игрока", right, top + 59, 19, "#cccccc", right_width);
     if (online_)
-        text(cr, client_.game_ready ? "Синхронизировано" : "Подключение…", right, top + 89, 14,
+        text(cr, current_result()?"Завершена":client_.game_ready ? "Синхронизировано" : "Подключение…", right, top + 89, 14,
              config_.accent, right_width);
     rect(cr, right, top + 118, right_width, 1, "#363636");
     auto &sans = notation();
@@ -441,7 +460,8 @@ void App::draw(cairo_t *cr, int w, int h) {
     }
     rect(cr, right, by_ + size - 79, right_width, 1, "#363636");
     std::string status;
-    if (!message_.empty())
+    if(auto r=current_result()) status=r->title+" · "+r->score;
+    else if (!message_.empty())
         status = message_;
     else if (online_) {
         status = !client_.game.live() && loaded  ? "Партия завершена"
@@ -458,8 +478,11 @@ void App::draw(cairo_t *cr, int w, int h) {
     text(cr, status, right, by_ + size - 61, 16, config_.accent, right_width);
     if (online_ && !client_.message.empty())
         text(cr, client_.message, right, by_ + size - 32, 14, "#cccccc", right_width);
-    else if (!sans.empty())
-        text(cr, sans.back(), right, by_ + size - 32, 20, "#cccccc", right_width);
+    else if (!sans.empty()) {
+        auto r=current_result();
+        if(r && r->mate) draw_badge(cr,Quality::Mate,right,by_+size-29,18);
+        text(cr, sans.back(), right+(r && r->mate?24:0), by_ + size - 32, 20, "#cccccc", right_width-24);
+    }
     if (online_ && !client_.game_ready)
         text(cr, client_.message, bx_, h - 17, 12, "#aaaaaa", size);
 }
@@ -480,6 +503,14 @@ gboolean App::button(GtkWidget *, GdkEventButton *e, gpointer p) {
     if (e->button != 1)
         return FALSE;
     gtk_widget_grab_focus(a->canvas_);
+    if(a->reviewing_) {
+        double right=a->bx_+8*a->cell_+28;
+        int row=int((e->y-a->by_-42)/29);
+        int rows=std::max(1,int((8*a->cell_-50)/29));
+        if(e->x>=right && e->y>=a->by_+42 && row<rows)
+            a->select_review(a->review_scroll_+row+1);
+        return TRUE;
+    }
     int x = int((e->x - a->bx_) / a->cell_), y = int((e->y - a->by_) / a->cell_);
     if (e->x >= a->bx_ && e->y >= a->by_ && x >= 0 && x < 8 && y >= 0 && y < 8)
         a->click((a->flipped_ ? y : 7 - y) * 8 + (a->flipped_ ? 7 - x : x));
@@ -488,6 +519,7 @@ gboolean App::button(GtkWidget *, GdkEventButton *e, gpointer p) {
     return TRUE;
 }
 void App::click(int sq) {
+    if(reviewing_) return;
     if ((online_ && !client_.can_play()) || (!online_ && !offline_->can_human()))
         return;
     auto &b = board();
@@ -565,9 +597,10 @@ void App::update() {
     gtk_widget_queue_draw(canvas_);
 }
 void App::local_game() {
+    leave_review();
     Session s; s.flipped = flipped_;
     if (!offline_->replace(s)) {report(offline_->error); return;}
-    client_.close_game(); online_ = false;
+    client_.close_game(); online_ = false;result_seen_.clear();
     last_.reset(); animation_.finish(); selected_ = -1;
     message_.clear(); move_scroll_ = 0; update();
 }
@@ -576,10 +609,11 @@ void App::flip_board() {
     animation_.finish(); flipped_ = !flipped_; selected_ = -1; update();
 }
 bool App::open_online(const std::string& id, const std::string& color) {
+    leave_review();review_.set_live_online(true);
     Session s; s.mode="online"; s.online_id=id; s.owner=client_.account_id; s.flipped=color=="black";
     // The controller cancels/reaps UCI before any Board API game can be opened.
     if (!offline_->replace(s)) {report(offline_->error);return false;}
-    online_=true; message_.clear();selected_=-1;last_.reset();animation_.finish();flipped_=s.flipped;
+    online_=true; result_seen_.clear();message_.clear();selected_=-1;last_.reset();animation_.finish();flipped_=s.flipped;
     client_.open_game(id);update();return true;
 }
 
@@ -629,9 +663,10 @@ void App::bot_dialog(bool configure) {
             s.flipped = !s.human_white;
             bool ok = b->configure ? a->offline_->configure(engine) : a->offline_->replace(s);
             if (ok) {
+                a->leave_review();
                 a->client_.close_game();a->online_ = false;a->message_.clear();a->selected_ = -1;
                 a->animation_.finish();a->flipped_ = a->offline_->record().flipped;
-                if (!b->configure) a->last_.reset();
+                if (!b->configure) {a->last_.reset();a->result_seen_.clear();}
                 a->update();
             } else a->report(a->offline_->error);
         }
@@ -698,6 +733,10 @@ void App::show_menu(GtkWidget *anchor) {
                  f();
              }));
     };
+    if(current_result()) {
+        add("Результат", [this] {show_result();});
+        add("Разбор", [this] {show_review();});
+    }
     add("Новая локальная партия", [this] { local_game(); });
     add("С компьютером", [this] { bot_dialog(); });
     add("Lichess", [this] { show_lobby(); });
@@ -1067,6 +1106,7 @@ void App::rebuild_lobby() {
     gtk_widget_show_all(lobby_box_);
 }
 void App::show_lobby() {
+    leave_review();
     offline_->pause();
     if (lobby_) {
         gtk_window_present(GTK_WINDOW(lobby_));
@@ -1112,6 +1152,10 @@ gboolean App::tick(gpointer p) {
     auto a = static_cast<App *>(p);
     try {
         a->client_.tick();
+        a->sync_result();
+        auto reviewed=a->review_.evaluated();bool was_reviewing=a->review_.running();
+        a->review_.tick();
+        if(a->reviewing_ && (reviewed!=a->review_.evaluated() || was_reviewing!=a->review_.running())) a->update();
         bool was_searching = a->offline_->engine_searching();
         a->offline_->tick();
         if (was_searching != a->offline_->engine_searching()) a->update();
@@ -1132,7 +1176,8 @@ gboolean App::tick(gpointer p) {
             a->preview_animation_.finish();
             gtk_widget_queue_draw(a->preview_);
         }
-        if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
+        if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
+        else if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
         else if (a->smoke_) a->smoke_tick();
     } catch (const std::exception &e) {
         if (a->smoke_) {
@@ -1147,6 +1192,8 @@ gboolean App::tick(gpointer p) {
 void App::capture(GtkWidget *w, const std::string &name) {
     while (gtk_events_pending())
         gtk_main_iteration();
+    gdk_window_process_all_updates();
+    gdk_display_sync(gtk_widget_get_display(w));
     auto pix = gdk_pixbuf_get_from_drawable(nullptr, w->window, nullptr, 0, 0, 0, 0,
                                             w->allocation.width, w->allocation.height);
     if (!pix)
@@ -1170,6 +1217,114 @@ void App::smoke_click(const std::string &coordinate) {
     e->button.y = by_ + (flipped_ ? sq / 8 : 7 - sq / 8) * cell_ + cell_ / 2;
     gtk_widget_event(canvas_, e);
     gdk_event_free(e);
+}
+void App::results_smoke_tick() {
+    auto check=[](bool ok,const char* what){if(!ok) throw std::runtime_error(what);};
+    if(++smoke_wait_<20) return;
+    smoke_wait_=0;
+    auto press=[&](GtkWidget* root,const char* name) {
+        auto control=find_control(root,name);check(control,"native review control exists");
+        gtk_button_clicked(GTK_BUTTON(control));
+    };
+    auto capture_board=[&](const std::string& name) {
+        auto panel=result_panel_;
+        if(panel)gtk_widget_hide(panel);
+        gtk_widget_queue_draw(canvas_);capture(window_,name);
+        if(panel) {gtk_widget_show(panel);gtk_widget_queue_draw(panel);}
+    };
+    auto done=[&] {
+        std::cout<<"native results "<<offline_smoke_<<" OK plies="<<offline_->record().moves.size()
+            <<" reviewed="<<review_.evaluated()<<" FEN="<<offline_->board().fen()<<std::endl;
+        gtk_widget_destroy(window_);
+    };
+    if(offline_smoke_.rfind("result-",0)==0) {
+        if(smoke_step_==0) {
+            Session s;
+            if(offline_smoke_=="result-stalemate") s.start_fen="7k/5Q2/6K1/8/8/8/8/8 b - - 0 1";
+            else {s.mode="bot";s.human_white=offline_smoke_=="result-loss";s.moves={"f2f3","e7e5","g2g4","d8h4"};}
+            s.terminal="finished";check(offline_->replace(s),"synthetic finished fixture saved");
+            offline_changed();smoke_step_=1;
+        } else if(smoke_step_==1) {
+            check(result_panel_,"terminal transition opens result");
+            auto expected=offline_smoke_=="result-stalemate"?"Ничья":offline_smoke_=="result-loss"?"Поражение":"Победа";
+            check(current_result()->title==expected,"result identity");
+            capture_board(offline_smoke_+"-board.png");capture(result_panel_,offline_smoke_+".png");
+            auto button=gtk_dialog_get_widget_for_response(GTK_DIALOG(result_panel_),GTK_RESPONSE_CLOSE);
+            gtk_button_clicked(GTK_BUTTON(button));smoke_step_=2;
+        } else if(smoke_step_==2) {
+            check(!result_panel_ && !offline_->engine_active(),"dismissal never reopens or restarts bot");
+            show_menu(menu_);auto tops=gtk_window_list_toplevels();GtkWidget* result=nullptr;
+            for(auto t=tops;t;t=t->next) {auto c=find_control(GTK_WIDGET(t->data),"Результат");if(c){result=c;break;}}
+            g_list_free(tops);check(result,"completed game menu reopens result");gtk_button_clicked(GTK_BUTTON(result));
+            check(result_panel_,"result reopened from native menu");done();
+        }
+        return;
+    }
+    if(offline_smoke_=="review-tactic" || offline_smoke_=="review-online") {
+        if(smoke_step_==0) {
+            Session s;s.start_fen="7k/8/5KQ1/8/8/8/8/8 w - - 0 1";s.moves={"g6h7"};s.terminal="resigned";
+            check(offline_->replace(s),"synthetic tactic saved");show_review();smoke_step_=1;
+        } else if(smoke_step_==1) {
+            if(offline_smoke_=="review-online") {
+                check(review_.active(),"analysis active before online starts");
+                check(open_online("abcd1234","white"),"native online switch");smoke_step_=2;
+            } else {
+                check(review_.error.empty(),review_.error.c_str());if(!review_.complete())return;
+                select_review(1);check(review_.quality(0)==Quality::Blunder,"real Stockfish queen blunder");
+                capture(window_,"review-blunder.png");press(review_header_,"К доске");done();
+            }
+        } else {
+            check(!reviewing_ && !review_.active() && review_.reaped() && !offline_->engine_active(),"native online cancels and reaps both engines");
+            check(!current_result(),"unconfirmed online cannot enable review");show_review();check(!reviewing_,"native live online review gate");
+            capture(window_,"review-online-stopped.png");done();
+        }
+        return;
+    }
+    if(offline_smoke_=="review-restore") {
+        check(offline_->record().moves.size()==39 && current_result()->mate,"restored actual 39-ply mate");
+        if(smoke_step_==0)check(!result_panel_ && !offline_->engine_active(),"restore has no repeated modal or bot");
+        if(smoke_step_++==0) {show_result();return;}
+        capture(result_panel_,"restored-result.png");capture_board("restored-final-board.png");done();return;
+    }
+    if(smoke_step_==0) {
+        check(offline_->record().moves.size()==38 && !current_result(),"original pre-mate fixture");
+        smoke_click("d1");smoke_click("d7");check(offline_->record().moves.size()==39,"actual native Qd7 committed once");
+        check(offline_->sans().back()=="Qd7#" && current_result()->title=="Победа","actual mate result");smoke_step_=1;
+    } else if(smoke_step_==1) {
+        check(result_panel_,"actual game opens result once");capture_board("mate-final-board.png");capture(result_panel_,"mate-win.png");
+        auto button=gtk_dialog_get_widget_for_response(GTK_DIALOG(result_panel_),1);gtk_button_clicked(GTK_BUTTON(button));
+        check(reviewing_ && review_.running() && !offline_->engine_active(),"native result opens separate analysis");
+        press(review_header_,"Начало");check(review_ply_==0 && review_board_.fen()==Board().fen(),"review start board");
+        press(review_header_,"Вперёд");check(review_ply_==1 && review_board_.at(square("d4"))=='P',"native next");
+        press(review_header_,"Назад");check(review_ply_==0,"native previous");smoke_step_=2;
+    } else if(smoke_step_==2 && review_.evaluated()>=3) {
+        capture(window_,"review-partial.png");press(review_header_,"К доске");
+        check(!reviewing_ && !review_.active() && offline_->record().moves.size()==39,"close cancels and preserves final game");
+        check(offline_->board().outcome()=="Мат" && store_->load()->moves==offline_->record().moves,"save untouched by navigation");
+        show_result();auto button=gtk_dialog_get_widget_for_response(GTK_DIALOG(result_panel_),1);gtk_button_clicked(GTK_BUTTON(button));
+        check(review_.evaluated()>=3,"reopen preserves honest partial results");smoke_step_=3;
+    } else if(smoke_step_==3) {
+        check(review_.error.empty(),review_.error.c_str());
+        if(!review_.complete())return;
+        check(review_.quality(38)==Quality::Mate,"real Stockfish final mate badge");
+        press(review_header_,"Конец");check(review_ply_==39 && review_board_.fen()==offline_->board().fen(),"native end final board");
+        capture(window_,"review-mate.png");
+        // Exercise actual move-list hit handling on a visible row.
+        GdkEvent* e=gdk_event_new(GDK_BUTTON_PRESS);e->button.window=GDK_WINDOW(g_object_ref(canvas_->window));
+        e->button.button=1;e->button.x=bx_+8*cell_+40;e->button.y=by_+42+14;
+        int expected=review_scroll_+1;gtk_widget_event(canvas_,e);gdk_event_free(e);
+        check(review_ply_==expected,"native annotated move selection");
+        // Select the largest genuine outcome loss for an illustrative badge screenshot.
+        int selected=1;
+        for(size_t i=0;i<review_.game().moves.size();i++) if(review_.quality(i)==Quality::Blunder){selected=i+1;break;}
+        select_review(selected);capture(window_,"review-quality.png");
+        auto saved=store_->load()->moves;
+        press(review_header_,"К доске");check(store_->load()->moves==saved && !review_.active(),"review return keeps saved game");
+        capture(window_,"review-return.png");smoke_step_=4;
+    } else if(smoke_step_==4) {
+        check(!result_panel_ && !offline_->engine_active() && review_.reaped(),"dismissed result and analysis stay stopped");
+        done();
+    }
 }
 void App::offline_smoke_tick() {
     auto check = [](bool ok, const char* what) {if (!ok) throw std::runtime_error(what);};

@@ -8,7 +8,7 @@ struct Evaluation { Score score; int depth=0; std::vector<std::string> pv; };
 std::optional<Evaluation> parse_info(const std::string&, bool white_to_move);
 std::optional<Evaluation> terminal_evaluation(const Board&);
 std::string score_text(const Score&);
-enum class Quality { Best, Good, Inaccuracy, Mistake, Blunder, Forced, Mate };
+enum class Quality { Best, Good, Inaccuracy, Mistake, Blunder, Forced, Mate, Draw };
 Quality classify(const Evaluation& before, const Evaluation& after, bool mover_white,
                  const std::string& played, bool forced, bool mate);
 const char* quality_name(Quality);

@@ -19,7 +19,13 @@ int main() {
   g.loaded=true;g.status="unknown";CHECK(!result(g,true));g.status="mate";
   CHECK(result(g,true)->title=="Поражение" && result(g,true)->score=="0–1");
   g.winner="";CHECK(!result(g,true));g.status="stalemate";CHECK(result(g,true)->score=="½–½");
+  g.status="unknownFinish";g.winner="";CHECK(result(g,true)->score=="*" && result(g,true)->title=="Партия завершена");
   g.status="resign";g.winner="white";CHECK(result(g,true)->title=="Победа");
+  Game streamed;
+  streamed.reconcile(R"({"type":"gameFull","id":"abc12345","variant":{"key":"standard"},"state":{"moves":"f2f3 e7e5 g2g4 d8h4","status":"started"}})",100);
+  CHECK(streamed.board.outcome()=="Мат" && !result(streamed,true));
+  streamed.reconcile(R"({"type":"gameState","moves":"f2f3 e7e5 g2g4 d8h4","status":"mate","winner":"black"})",200);
+  CHECK(result(streamed,true)->title=="Поражение");
   // Disconnect metadata and an unconfirmed board mate never authorize review.
   s=Session();s.mode="online";s.online_id=g.id;CHECK(!result(s));
   s.server_status="started";s.terminal="finished";CHECK(!result(s));

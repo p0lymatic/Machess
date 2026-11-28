@@ -1,6 +1,8 @@
 #pragma once
 #include "client.hpp"
 #include "offline.hpp"
+#include "review.hpp"
+#include "result.hpp"
 #include <memory>
 #include <cairo.h>
 #include <gtk/gtk.h>
@@ -10,6 +12,13 @@ class App {
     GtkWidget *window_ = nullptr, *canvas_ = nullptr, *title_ = nullptr, *menu_ = nullptr,
               *appearance_ = nullptr, *preview_ = nullptr, *lobby_ = nullptr, *lobby_box_ = nullptr,
               *lobby_status_ = nullptr;
+    GtkWidget *result_panel_=nullptr, *review_header_=nullptr, *normal_header_=nullptr;
+    Review review_;
+    Board review_board_;
+    std::vector<std::string> review_sans_;
+    bool reviewing_=false;
+    int review_ply_=0, review_scroll_=0;
+    std::string result_seen_;
     Config config_;
     std::string config_path_, message_, lobby_signature_;
     Client client_;
@@ -28,13 +37,24 @@ class App {
     int smoke_step_ = 0, smoke_wait_ = 0;
     std::string screenshot_dir_;
     int smoke_result_ = 0;
-    const Board &board() const { return online_ ? client_.game.board : offline_->board(); }
+    const Board &board() const { return reviewing_ ? review_board_ : online_ && client_.game.loaded ? client_.game.board : offline_->board(); }
     const std::vector<std::string> &notation() const {
-        return online_ ? client_.game.sans : offline_->sans();
+        return online_ && client_.game.loaded ? client_.game.sans : offline_->sans();
     }
     void text(cairo_t *, const std::string &, double, double, double, const std::string &,
               double width = 0, bool bold = false);
     void draw(cairo_t *, int, int);
+    std::optional<Result> current_result() const;
+    std::string result_signature() const;
+    void sync_result();
+    void show_result();
+    void install_review_header(GtkWidget*);
+    void show_review();
+    void leave_review();
+    void select_review(int);
+    void draw_review(cairo_t*, int, int);
+    void draw_badge(cairo_t*, Quality, double, double, double);
+    void results_smoke_tick();
     void draw_board(cairo_t *, const Board &, double, double, double, bool, const Animation &, int,
                     const std::optional<Move> &);
     void piece(cairo_t *, char, double, double, double, double = 1, double = 1);

@@ -8,5 +8,6 @@ struct Result {
     bool mate = false;
 };
 std::optional<Result> result(const Session&);
+std::optional<Result> result(const Session&, const Board&);
 std::optional<Result> result(const Game&, std::optional<bool> own_white = {});
 } // namespace machess

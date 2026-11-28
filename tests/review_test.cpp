@@ -15,6 +15,7 @@ int main(int argc,char** argv) {
   CHECK(argc==2);std::string exe=std::string(argv[1])+"/uci-review";
   Session s;s.moves={"e2e4"};s.terminal="resigned";
   Review r;Session live;live.mode="online";live.online_id="abcd1234";
+  Session invalid;invalid.start_fen="invalid";CHECK(!r.open(invalid,exe) && !r.active());
   CHECK(!r.open(live,exe) && !r.active());CHECK(!r.open(Session(),exe));
   CHECK(r.open(s,exe));wait(r);CHECK(r.error.empty() && r.complete() && r.evaluated()==2);
   CHECK(r.evaluations()[0]->score.value==30 && r.evaluations()[1]->score.value==20);
@@ -31,6 +32,10 @@ int main(int argc,char** argv) {
   // Different executable/budget identity never reuses the previous cache.
   CHECK(r.open(s,std::string(argv[1])+"/uci-reviewbad"));wait(r);CHECK(!r.error.empty() && !r.complete());
   CHECK(r.open(s,std::string(argv[1])+"/uci-reviewcrash"));wait(r);CHECK(!r.error.empty());
+  CHECK(r.open(s,std::string(argv[1])+"/uci-reviewpartialcrash"));wait(r);
+  CHECK(!r.error.empty() && r.evaluated()==1 && !r.quality(0));
+  Review timeout(150);CHECK(timeout.open(s,std::string(argv[1])+"/uci-reviewtimeout"));wait(timeout);
+  CHECK(!timeout.error.empty() && !timeout.active() && timeout.evaluated()==0);
   CHECK(r.open(s,"/no/stockfish"));wait(r);CHECK(!r.error.empty() && !r.active());
   // Both engine paths are cancelled and unavailable when human online starts.
   SessionStore store("/tmp/machess-review-boundary-"+std::to_string(getpid()));Offline game(store);

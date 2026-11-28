@@ -35,7 +35,7 @@ std::optional<Evaluation> parse_info(const std::string& line,bool white) {
             if(score || !(in>>kind>>value) || (kind!="cp" && kind!="mate")) return {};
             e.score.mate=kind=="mate";
             if(!number(value,e.score.value,e.score.mate?10000:100000)) return {};
-            e.score.white_wins=(e.score.value>=0)==white;
+            e.score.white_wins=(e.score.value>0)==white;
             if(!white) e.score.value=-e.score.value;
             score=true;
         } else if(t=="pv") {
@@ -72,7 +72,7 @@ const char* quality_name(Quality q) {
     switch(q) {
         case Quality::Best:return "Лучший";case Quality::Good:return "Хороший";
         case Quality::Inaccuracy:return "Неточность";case Quality::Mistake:return "Ошибка";
-        case Quality::Blunder:return "Зевок";case Quality::Forced:return "Вынужденный";case Quality::Mate:return "Мат";
+        case Quality::Blunder:return "Зевок";case Quality::Forced:return "Вынужденный";case Quality::Mate:return "Мат";case Quality::Draw:return "Ничья";
     }return "";
 }
 } // namespace machess

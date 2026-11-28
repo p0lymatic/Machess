@@ -11,6 +11,8 @@ int main() {
   auto m=*parse_info("info depth 16 score mate -3 pv a1a2",false);
   CHECK(m.score.mate && m.score.value==3 && m.score.white_wins && score_text(m.score)=="#3");
   CHECK(parse_info("info depth 8 score mate 3 pv a1a2",false)->score.value==-3);
+  CHECK(!parse_info("info depth 8 score mate 0 pv a1a2",true)->score.white_wins);
+  CHECK(parse_info("info depth 8 score mate 0 pv a1a2",false)->score.white_wins);
   for(auto s:{"info depth 9 score cp 60 lowerbound pv e2e4","info depth 9 score cp 60 upperbound pv e2e4",
       "info depth 9 multipv 2 score cp 60 pv e2e4", "info depth 9 score cp 60", "info depth 9 score mate 999999999999 pv e2e4",
       "info string score cp 1 pv e2e4", "info depth 0 score cp 0 pv e2e4", "info depth 8 score cp 3x pv e2e4"}) CHECK(!parse_info(s,true));

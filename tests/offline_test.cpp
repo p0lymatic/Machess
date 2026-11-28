@@ -19,6 +19,12 @@ int main(int argc,char**argv) {
   for(int i=0;i<400;i++){game.tick();usleep(2000);}
   CHECK(game.record().mode=="online" && game.record().moves.empty() && !game.engine_active());
   CHECK(!game.human_move("e2e4"));
+  Session finished=online;finished.moves={"e2e4"};finished.terminal="finished";
+  CHECK(!game.complete_online(finished)); // No server status: no completion.
+  finished.server_status="resign";finished.server_winner="black";
+  auto other=finished;other.online_id="other123";CHECK(!game.complete_online(other));
+  CHECK(game.complete_online(finished));CHECK(store.load()->server_winner=="black" && store.load()->moves==finished.moves);
+  game.retry();game.tick();CHECK(!game.engine_active() && !game.can_human());
   // Resume bot side exactly once, using fresh process/generation.
   game.replace(s);end=monotonic_ms()+4000;
   while(game.record().moves.empty() && monotonic_ms()<end) {game.tick();usleep(2000);}CHECK(game.record().moves.size()==1);

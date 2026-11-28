@@ -30,11 +30,13 @@ for line in sys.stdin:
             assert 'setoption name Skill Level value 18' in commands
             assert line=='go movetime 350 depth 16 nodes 150000'
             if mode=='reviewcrash': sys.exit(4)
+            if mode=='reviewtimeout': continue
             if mode=='reviewbad':
                 print('info depth 12 score cp 1 lowerbound pv e2e4',flush=True)
                 print('bestmove e2e4',flush=True)
                 continue
             black=position.endswith('moves e2e4')
+            if mode=='reviewpartialcrash' and black: sys.exit(4)
             move='e7e5' if black else 'e2e4'
             score=-20 if black else 30
             time.sleep(.04)

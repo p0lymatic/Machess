@@ -74,7 +74,7 @@ ui_args = ['-DMACHESS_DATA_DIR="' + get_option('prefix') / get_option('datadir')
 if hildon.found()
   ui_args += '-DHAVE_HILDON=1'
 endif
-machess = executable('machess', ['src/main.cpp', 'src/ui.cpp'],
+machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cpp'],
   include_directories: inc, link_with: [review, results, offline, engine, evaluation, session, client, http, protocol, model, core],
   dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')

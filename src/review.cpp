@@ -9,8 +9,8 @@ size_t Review::evaluated() const {
 void Review::cancel() {++generation_;running_=false;engine_.stop();}
 bool Review::open(const Session& game,const std::string& executable) {
     cancel();error.clear();
-    if(live_online_ || !game.completed()) {error="Разбор доступен после партии";return false;}
     try {
+        if(live_online_ || !game.completed()) {error="Разбор доступен после партии";return false;}
         auto b=game.replay();(void)b;
         auto exe=executable.empty()?Uci::discover():executable;
         struct stat st{};stat(exe.c_str(),&st);
