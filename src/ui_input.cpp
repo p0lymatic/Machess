@@ -144,7 +144,7 @@ void App::input_smoke_tick() {
     if(offline_smoke_=="keyboard") {
         if(smoke_step_==0) {
             local_game();config_.motion="off";gtk_widget_grab_focus(canvas_);
-            type("E2");check(selected_==-1 && offline_->record().moves.empty(),"typing never selects or moves");
+            key(GDK_E,GDK_SHIFT_MASK);key(GDK_2);check(selected_==-1 && offline_->record().moves.empty(),"typing never selects or moves");
             key(GDK_Return);check(selected_==square("e2"),"native e2 Enter selection");
             type("e4");capture(window_,"keyboard-typed.png");key(GDK_KP_Enter);
             check(offline_->record().moves==std::vector<std::string>{"e2e4"},"native keypad Enter destination");
@@ -255,10 +255,16 @@ void App::input_smoke_tick() {
         }
         if(smoke_step_==5) {
             if(!fullscreen_.actual)return;
-            show_menu(menu_);auto tops=gtk_window_list_toplevels();GtkWidget* button=nullptr;
+            show_menu(menu_);smoke_step_=6;return;
+        }
+        if(smoke_step_==6) {
+            // Allow the separate WM to map/raise the transient before a real X11 click.
+            auto tops=gtk_window_list_toplevels();GtkWidget* button=nullptr;
             for(auto t=tops;t && !button;t=t->next)button=find_button(GTK_WIDGET(t->data),"Выйти из полного экрана");
-            g_list_free(tops);
-            check(button,"reachable pointer exit menu");capture(gtk_widget_get_toplevel(button),"fullscreen-exit-menu.png");gtk_button_clicked(GTK_BUTTON(button));smoke_step_=6;return;
+            g_list_free(tops);check(button,"reachable pointer exit menu");
+            capture(nullptr,"fullscreen-exit-menu.png");
+            check(gtk_test_widget_click(button,1,GdkModifierType(0)),"native pointer exit event delivered");
+            smoke_step_=7;return;
         }
         if(fullscreen_.actual)return;
         check(!state && !Config::load(config_path_).fullscreen && store_->load()->moves.empty() && !offline_->engine_active(),"view-only fullscreen preserves save and engine state");

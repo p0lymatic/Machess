@@ -78,7 +78,8 @@ void App::sync_result() {
     if(result_pending_) {
         auto now=monotonic_ms();
         gtk_widget_queue_draw(canvas_);
-        if(!mate_.active(now)) {result_pending_=false;mate_.cancel();show_result();update();}
+        // Keep the faded image hidden until result dismissal, without changing the board.
+        if(!mate_.active(now)) {result_pending_=false;show_result();update();}
     }
     if(!signature.empty() && result_seen_.empty()) {
         result_seen_=signature;
@@ -114,11 +115,14 @@ void App::show_result() {
         a->text(cr,v->result.reason,24,132,20,"#cccccc",w->allocation.width-48);
         cairo_destroy(cr);return TRUE;
     }),view,+[](gpointer p,GClosure*){delete static_cast<View*>(p);},GConnectFlags(0));
-    g_signal_connect(d,"destroy",G_CALLBACK(+[](GtkWidget*,gpointer p){static_cast<App*>(p)->result_panel_=nullptr;}),this);
+    g_signal_connect(d,"destroy",G_CALLBACK(+[](GtkWidget*,gpointer p){
+        auto a=static_cast<App*>(p);a->result_panel_=nullptr;a->cancel_mate();
+    }),this);
     g_signal_connect(d,"response",G_CALLBACK(+[](GtkDialog* dialog,int response,gpointer p){
         auto a=static_cast<App*>(p);gtk_widget_destroy(GTK_WIDGET(dialog));
         if(response==1) a->show_review();
         else if(response==2) {if(a->offline_->record().mode=="bot")a->bot_dialog();else a->local_game();}
+        else a->update();
     }),this);
     present_panel(d);
 }

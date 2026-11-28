@@ -377,7 +377,7 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
         rook_from = flight.move.to > flight.move.from ? flight.move.from + 3 : flight.move.from - 4;
         rook_to = flight.move.to > flight.move.from ? flight.move.from + 1 : flight.move.from - 1;
     }
-    bool shattering=!reviewing_ && &b==&board() && mate_.active(monotonic_ms());
+    bool shattering=!reviewing_ && &b==&board() && mate_.enabled;
     for (int s = 0; s < 64; s++)
         if (!(shattering && s==mate_.square) && b.at(s) != '.' && !(moving && (s == flight.move.to || s == rook_to))) {
             auto [px, py] = xy(s);
@@ -405,7 +405,7 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
             draw_flight(rook_from, rook_to, std::isupper(flight.piece) ? 'R' : 'r', false);
         draw_flight(flight.move.from, flight.move.to, flight.piece, true);
     }
-    if(shattering) {
+    if(shattering && mate_.active(monotonic_ms())) {
         auto [px,py]=xy(mate_.square);
         draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88);
     }
@@ -1231,9 +1231,13 @@ void App::capture(GtkWidget *w, const std::string &name) {
     while (gtk_events_pending())
         gtk_main_iteration();
     gdk_window_process_all_updates();
-    gdk_display_sync(gtk_widget_get_display(w));
-    auto pix = gdk_pixbuf_get_from_drawable(nullptr, w->window, nullptr, 0, 0, 0, 0,
-                                            w->allocation.width, w->allocation.height);
+    gdk_display_sync(w?gtk_widget_get_display(w):gdk_display_get_default());
+    // NULL captures the visible desktop including dialogs. Reading an obscured
+    // client drawable would contain undefined X11 pixels, not a composed screenshot.
+    auto drawable=w?w->window:gdk_get_default_root_window();
+    int width=0,height=0;gdk_drawable_get_size(drawable,&width,&height);
+    if(w){width=w->allocation.width;height=w->allocation.height;}
+    auto pix = gdk_pixbuf_get_from_drawable(nullptr, drawable, nullptr, 0, 0, 0, 0,width,height);
     if (!pix)
         throw std::runtime_error("Screenshot failed");
     GError *error = nullptr;

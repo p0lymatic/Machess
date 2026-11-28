@@ -558,3 +558,14 @@ and identical saved-session bytes before/after cursor/fullscreen actions.
 Bare Xvfb separately checks that an unhonored request is not reported/persisted
 as success. Native screenshots show typed coordinates, distinct source/cursor,
 flipped board, review and actual fullscreen.
+
+Final visual regression: the faded king now stays visually absent behind the
+result until dismissal/cancellation, then the intact static king returns.
+`artifacts/input-motion/hold-red.log` records the behavioral failure before this
+fix; `hold-green.log` and `final-native.log` pass. Visible dialog screenshots use
+root-window capture: X11 pixels read from an obscured client drawable are
+undefined. The fullscreen exit scenario waits for WM mapping, captures the real
+visible menu, and exits with an X11 button event (`gtk_test_widget_click`).
+`native/fullscreen/fullscreen-exit-menu.png` shows the reachable native control,
+not a synthetic crop/HTML render. `mate-held.png` is a full Xvfb desktop capture;
+board/animation and restored static board captures remain native 800x480.

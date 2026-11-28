@@ -127,9 +127,11 @@ void App::motion_smoke_tick() {
         }
         return;
     }
-    check(!result_pending_ && !mate_.enabled,"effect completes before result");
+    check(!result_pending_ && !mate_.active(monotonic_ms()),"effect completes before result");
+    if(offline_smoke_!="motion-off")check(mate_.enabled,"faded king must not flash back before result is dismissed");
     check(board().at(square("e1"))=='K' && store_->load()->moves==offline_->record().moves,"king and durable game remain logical");
-    capture(result_panel_,"mate-result.png");gtk_widget_destroy(result_panel_);capture(window_,"mate-board.png");
+    capture(nullptr,"mate-held.png");capture(result_panel_,"mate-result.png");gtk_widget_destroy(result_panel_);
+    check(!mate_.enabled,"closing result restores static king");update();capture(window_,"mate-board.png");
     std::cout<<"native motion "<<offline_smoke_<<" OK cached partitions=6x9 saved plies=4 frames="<<smoke_wait_/2<<"\n";
     gtk_widget_destroy(window_);
 }
