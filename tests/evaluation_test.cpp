@@ -5,6 +5,30 @@ using namespace machess;
 #define CHECK(x) do {if(!(x))throw std::runtime_error(#x);}while(0)
 int main() {
  try {
+  CHECK(expectation(Score{},true)==.5);
+  CHECK(expectation({false,100000,false},true)>.999);
+  CHECK(expectation({false,-100000,false},true)<.001);
+  CHECK(expectation({true,0,true},true)==1 && expectation({true,0,false},true)==0);
+  CHECK(expectation({true,-4,false},false)==1);
+  CHECK(!bar_white_fraction({}));
+  CHECK(*bar_white_fraction(Score{})==.5);
+  CHECK(*bar_white_fraction(Score{false,300,false})>.5);
+  CHECK(bar_white_at_top(true) && !bar_white_at_top(false));
+  CHECK(move_accuracy(Score{},Score{},true)==100);
+  CHECK(move_accuracy(Score{},Score{false,100,false},true)==100);
+  CHECK(move_accuracy(Score{},Score{false,-100,false},true)>
+        move_accuracy(Score{},Score{false,-600,false},true));
+  CHECK(move_accuracy({true,0,true},{true,0,false},true)==0);
+  CHECK(move_accuracy({true,0,false},{true,0,false},false)==100);
+  for(bool flip:{false,true}) for(double cell:{32.,40.,50.}) for(int sq:{0,7,56,63,27}) {
+    auto badge=review_badge(sq,flip,200,20,cell,Quality::Good);
+    CHECK(badge && badge->x>=200 && badge->y>=20);
+    CHECK(badge->x+badge->size<=200+8*cell && badge->y+badge->size<=20+8*cell);
+    CHECK(badge->x>200+(flip?7-sq%8:sq%8)*cell+cell*.5);
+    CHECK(badge->y<20+(flip?sq/8:7-sq/8)*cell+cell*.1);
+  }
+  CHECK(!review_badge(-1,false,200,20,50,Quality::Good));
+  CHECK(!review_badge(0,false,200,20,50,{}));
   auto w=*parse_info("info depth 12 multipv 1 score cp 125 nodes 30 pv e2e4 e7e5",true);
   auto b=*parse_info("info depth 12 score cp 125 pv e7e5",false);
   CHECK(w.score.value==125 && b.score.value==-125 && !w.score.mate && w.depth==12);

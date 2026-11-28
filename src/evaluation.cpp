@@ -14,10 +14,24 @@ bool move_text(const std::string& s) {
     return (s.size()==4 || (s.size()==5 && std::string("qrbn").find(s[4])!=std::string::npos)) &&
         s[0]>='a' && s[0]<='h' && s[1]>='1' && s[1]<='8' && s[2]>='a' && s[2]<='h' && s[3]>='1' && s[3]<='8';
 }
+}
 double expectation(const Score& s,bool white) {
     if(s.mate) return s.white_wins==white?1.:0.;
-    return 1./(1.+std::exp(-std::clamp((white?s.value:-s.value)/300.,-100.,100.)));
+    return 1./(1.+std::exp(-std::clamp((white?double(s.value):-double(s.value))/300.,-100.,100.)));
 }
+double move_accuracy(const Score& before,const Score& after,bool white) {
+    return 100.*(1.-std::max(0.,expectation(before,white)-expectation(after,white)));
+}
+std::optional<double> bar_white_fraction(const std::optional<Score>& score) {
+    if(!score) return {};
+    return expectation(*score,true);
+}
+bool bar_white_at_top(bool flipped) { return flipped; }
+std::optional<BadgeGeometry> review_badge(int sq,bool flip,double x,double y,double cell,std::optional<Quality> q) {
+    if(!q || sq<0 || sq>=64 || cell<=0) return {};
+    double size=cell*.36, inset=cell*.025;
+    return BadgeGeometry{x+(flip?7-sq%8:sq%8)*cell+cell-size-inset,
+        y+(flip?sq/8:7-sq/8)*cell+inset,size};
 }
 std::optional<Evaluation> parse_info(const std::string& line,bool white) {
     if(line.size()>32768) return {};
