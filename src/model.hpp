@@ -7,6 +7,7 @@ namespace machess {
 struct Config {
     std::string accent = "#a7c881", light = "#d6d6bd", dark = "#7c8765", mark = "#ddd785";
     std::string pieces = "classic", board = "flat", motion = "expressive";
+    std::string mate_effect = "porcelain";
     int duration = 320;
     bool fullscreen=false;
     static Config validated(const std::map<std::string, std::string> &values);

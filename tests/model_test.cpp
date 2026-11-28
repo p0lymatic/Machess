@@ -1,6 +1,7 @@
 #include "model.hpp"
 #include "input.hpp"
 #include <cmath>
+#include <glib.h>
 #include <iostream>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -31,6 +32,26 @@ int main() {
         CHECK(stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
         unlink(path.c_str());
         CHECK(Config::load(path).duration == 320);
+        // Missing/invalid keys must round-trip the approved default; mate effect is independent.
+        auto effect_value = [&](const std::map<std::string,std::string>& values) {
+            Config::validated(values).save(path);
+            auto file=g_key_file_new();
+            CHECK(g_key_file_load_from_file(file,path.c_str(),G_KEY_FILE_NONE,nullptr));
+            auto value=g_key_file_get_string(file,"appearance","mate_effect",nullptr);
+            std::string result=value?value:"";g_free(value);g_key_file_free(file);
+            unlink(path.c_str());return result;
+        };
+        CHECK(effect_value({})=="porcelain");
+        CHECK(effect_value({{"mate_effect","invalid"}})=="porcelain");
+        CHECK(effect_value({{"mate_effect","Burst"}})=="porcelain");
+        CHECK(effect_value({{"mate_effect","burst"}})=="burst");
+        auto burst_config=Config::validated({{"mate_effect","burst"},{"motion","off"},{"duration","240"}});
+        burst_config.save(path);auto burst_loaded=Config::load(path);unlink(path.c_str());
+        CHECK(burst_loaded.motion=="off" && burst_loaded.duration==240);
+        burst_loaded.save(path);
+        auto effect_file=g_key_file_new();CHECK(g_key_file_load_from_file(effect_file,path.c_str(),G_KEY_FILE_NONE,nullptr));
+        auto effect=g_key_file_get_string(effect_file,"appearance","mate_effect",nullptr);
+        CHECK(effect && std::string(effect)=="burst");g_free(effect);g_key_file_free(effect_file);unlink(path.c_str());
         auto a = pose(0, "expressive"), z = pose(1, "expressive"), mid = pose(.5, "expressive");
         CHECK(a.p == 0 && a.scale == 1 && a.lift == 0 && z.p == 1 && z.scale == 1 && z.lift == 0 &&
               z.shadow == 0);

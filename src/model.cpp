@@ -39,6 +39,7 @@ Config Config::validated(const std::map<std::string, std::string> &v) {
     choice("pieces", c.pieces, {"classic", "geometric", "minimal"});
     choice("board", c.board, {"flat", "wood", "tournament"});
     choice("motion", c.motion, {"off", "soft", "expressive"});
+    choice("mate_effect", c.mate_effect, {"porcelain", "burst"});
     auto i = v.find("duration");
     if (i != v.end())
         for (int d : {240, 300, 320, 360})
@@ -53,7 +54,7 @@ Config Config::load(const std::string &path) {
     std::map<std::string, std::string> values;
     if (g_key_file_load_from_file(f, path.c_str(), G_KEY_FILE_NONE, nullptr))
         for (auto k :
-             {"accent", "light", "dark", "mark", "pieces", "board", "motion", "duration"}) {
+             {"accent", "light", "dark", "mark", "pieces", "board", "motion", "mate_effect", "duration"}) {
             gchar *s = g_key_file_get_string(f, "appearance", k, nullptr);
             if (s) {
                 values[k] = s;
@@ -80,6 +81,7 @@ void Config::save(const std::string &path) const {
                                                       {"pieces", pieces},
                                                       {"board", board},
                                                       {"motion", motion},
+                                                      {"mate_effect", mate_effect},
                                                       {"duration", std::to_string(duration)}})
         g_key_file_set_string(f, "appearance", kv.first.c_str(), kv.second.c_str());
     g_key_file_set_string(f,"window","fullscreen",fullscreen?"true":"false");
