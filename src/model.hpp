@@ -32,14 +32,20 @@ struct Animation {
 };
 // Normalized to the approved 144px king study; cached raster partition uses these seeds.
 int porcelain_shard(double x, double y);
+constexpr int burst_shard_count=24;
+int burst_shard(double x, double y);
 struct ShardPose { double dx=0, dy=0, angle=0, alpha=1; };
 struct MateAnimation {
     int square=-1;
     int64_t start_ms=0;
     int duration=1280;
-    std::string mode="off";
+    std::string mode="off", effect="porcelain";
     bool enabled=false;
-    void start(int sq, int64_t now, int ms, const std::string& style);
+    void start(int sq, int64_t now, int ms, const std::string& style,
+               const std::string& mate_effect="porcelain");
+    int fragment_count() const {return effect=="burst"?burst_shard_count:9;}
+    // Displacements in board widths, from the visual king center (after flip).
+    ShardPose sample_burst(int shard, int64_t now, double origin_x, double origin_y) const;
     bool active(int64_t now) const;
     ShardPose sample(int shard, int64_t now, double center_x=-1) const;
     void cancel() {enabled=false;square=-1;}

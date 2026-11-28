@@ -147,8 +147,20 @@ int porcelain_shard(double x,double y) {
         if(d<distance){distance=d;best=i;}}
     return best;
 }
-void MateAnimation::start(int sq,int64_t now,int ms,const std::string& style) {
+int burst_shard(double x,double y) {
+    // Irregular, bounded Voronoi mosaic; evaluated only once while caching the king.
+    int best=0;double distance=1e30;
+    for(int i=0;i<burst_shard_count;i++) {
+        double sx=37+(i%4)*23+((i*13)%11-5);
+        double sy=21+(i/4)*21+((i*7)%9-4);
+        double d=(x-sx)*(x-sx)+(y-sy)*(y-sy);
+        if(d<distance){distance=d;best=i;}
+    }
+    return best;
+}
+void MateAnimation::start(int sq,int64_t now,int ms,const std::string& style,const std::string& mate_effect) {
     square=sq;start_ms=now;duration=std::max(1,ms)*4;mode=style;enabled=style!="off";
+    effect=style=="expressive" && mate_effect=="burst"?"burst":"porcelain";
 }
 bool MateAnimation::active(int64_t now) const {return enabled && now<start_ms+duration;}
 ShardPose MateAnimation::sample(int shard,int64_t now,double center_x) const {
@@ -161,6 +173,22 @@ ShardPose MateAnimation::sample(int shard,int64_t now,double center_x) const {
         amount*(-27*std::sin(3.141592653589793*u)+86*u*u),
         amount*twist[shard]*115*u*3.141592653589793/180,
         u<.76?1:std::max(0.,(1-u)/.24)};
+}
+ShardPose MateAnimation::sample_burst(int shard,int64_t now,double origin_x,double origin_y) const {
+    // No mutable RNG, allocations or frame-step integration: repaint/resize cannot accumulate error.
+    int i=std::clamp(shard,0,burst_shard_count-1);
+    double t=std::clamp(double(now-start_ms)/duration,0.,1.);
+    if(t<=.065)return {};
+    double u=(t-.065)/.935, travel=1-std::pow(1-u,3);
+    // Stratified screen-aware endpoints fan into all board quadrants even from a corner.
+    int target=(i*7+std::max(0,square)*5)%burst_shard_count;
+    double tx=.07+(target%6)*.172+((i*11)%7-3)*.004;
+    double ty=.08+(target/6)*.27+((i*17)%9-4)*.004;
+    double twist=((i*19)%23-11)/11.;
+    return {(tx-origin_x)*travel,
+        (ty-origin_y)*travel-.045*std::sin(3.141592653589793*u)+.025*u*u,
+        twist*4.7*u,
+        u<.68?1:std::max(0.,(1-u)/.32)};
 }
 void Clock::set(int64_t w, int64_t b, bool turn, int64_t now, bool run) {
     white_ms = std::max(int64_t(0), w);

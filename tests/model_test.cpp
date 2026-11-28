@@ -82,6 +82,40 @@ int main() {
         CHECK(std::abs(soft.dx)<std::abs(full.dx) && std::abs(soft.angle)<std::abs(full.angle));
         mate.cancel();CHECK(!mate.active(1100));
         mate.start(60,1000,320,"off");CHECK(!mate.active(1000));
+        // A deterministic normalized overlay must reach the whole board from any king square.
+        CHECK(burst_shard_count>9 && burst_shard_count<=48);
+        for(int y=0;y<144;y++)for(int x=0;x<144;x++)
+            CHECK(burst_shard(x,y)>=0 && burst_shard(x,y)<burst_shard_count);
+        Board untouched;auto fen=untouched.fen();auto legal=untouched.legal().size();
+        for(auto origin: {std::pair<double,double>{.0625,.0625},{.9375,.9375},{.5,.9375},{.5,.5}}) {
+            mate.start(60,1000,320,"expressive","burst");
+            CHECK(mate.effect=="burst" && mate.fragment_count()==burst_shard_count);
+            bool quadrants[4]={};double farthest=0;
+            for(int i=0;i<burst_shard_count;i++) {
+                for(int elapsed: {-30,0,150,400,800,1100,1280,2000}) {
+                    auto p=mate.sample_burst(i,1000+elapsed,origin.first,origin.second);
+                    auto repeat=mate.sample_burst(i,1000+elapsed,origin.first,origin.second);
+                    CHECK(std::isfinite(p.dx) && std::isfinite(p.dy) && std::isfinite(p.angle));
+                    CHECK(p.alpha>=0 && p.alpha<=1 && p.dx==repeat.dx && p.dy==repeat.dy && p.angle==repeat.angle);
+                    if(elapsed<=0)CHECK(p.dx==0 && p.dy==0 && p.angle==0 && p.alpha==1);
+                    if(elapsed>=1280)CHECK(p.alpha==0);
+                }
+                auto p=mate.sample_burst(i,1800,origin.first,origin.second);
+                double x=origin.first+p.dx,y=origin.second+p.dy;
+                CHECK(x>0 && x<1 && y>0 && y<1 && p.alpha>.8);
+                quadrants[(x>.5?1:0)+(y>.5?2:0)]=true;
+                farthest=std::max(farthest,std::hypot(p.dx,p.dy));
+            }
+            for(bool reached:quadrants)CHECK(reached);
+            CHECK(farthest>.55);
+        }
+        CHECK(untouched.fen()==fen && untouched.legal().size()==legal);
+        mate.start(60,1000,320,"soft","burst");
+        CHECK(mate.effect=="porcelain" && mate.fragment_count()==9);
+        auto restrained=mate.sample(8,1700);CHECK(restrained.dx==soft.dx && restrained.dy==soft.dy);
+        mate.start(60,1000,320,"off","burst");CHECK(!mate.enabled && !mate.active(1000));
+        mate.start(60,1000,320,"expressive","burst");mate.cancel();CHECK(!mate.enabled && mate.square==-1);
+        mate.start(4,2000,240,"expressive");CHECK(mate.effect=="porcelain" && mate.fragment_count()==9);
         BoardInput keys;
         auto type=[&](const std::string& s){for(char ch:s)keys.type(ch);};
         type("E2");CHECK(!keys.visible && keys.cursor==12);auto cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==12);
