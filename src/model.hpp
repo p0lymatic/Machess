@@ -28,6 +28,20 @@ struct Animation {
     bool active(int64_t now) const;
     void finish() { enabled = false; }
 };
+// Normalized to the approved 144px king study; cached raster partition uses these seeds.
+int porcelain_shard(double x, double y);
+struct ShardPose { double dx=0, dy=0, angle=0, alpha=1; };
+struct MateAnimation {
+    int square=-1;
+    int64_t start_ms=0;
+    int duration=1280;
+    std::string mode="off";
+    bool enabled=false;
+    void start(int sq, int64_t now, int ms, const std::string& style);
+    bool active(int64_t now) const;
+    ShardPose sample(int shard, int64_t now) const;
+    void cancel() {enabled=false;square=-1;}
+};
 struct Clock {
     int64_t white_ms = 0, black_ms = 0, received = 0;
     bool white_turn = true, running = false;

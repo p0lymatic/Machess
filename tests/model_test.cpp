@@ -44,6 +44,22 @@ int main() {
         CHECK(flight.move.from == 52 && flight.sample(1500).p == 1);
         flight.start({6, 21, 0}, 'N', 1600, 320, "off");
         CHECK(!flight.active(1600));
+        // Porcelain is visual only: exact Voronoi partition and bounded time poses.
+        CHECK(porcelain_shard(72, 25) == 0 && porcelain_shard(103, 111) == 8);
+        for (int y=0;y<144;y++) for(int x=0;x<144;x++)
+            CHECK(porcelain_shard(x,y)>=0 && porcelain_shard(x,y)<9);
+        MateAnimation mate;
+        mate.start(60, 1000, 320, "expressive");
+        CHECK(mate.active(1000) && mate.square==60);
+        auto initial=mate.sample(0,1000), lifted=mate.sample(0,1500), end=mate.sample(0,2280);
+        CHECK(initial.alpha==1 && initial.dx==0 && initial.dy==0 && initial.angle==0);
+        CHECK(lifted.dy<0 && lifted.angle!=0);
+        CHECK(end.alpha==0 && !mate.active(2280));
+        auto full=mate.sample(8,1700);
+        mate.start(60,1000,320,"soft");auto soft=mate.sample(8,1700);
+        CHECK(std::abs(soft.dx)<std::abs(full.dx) && std::abs(soft.angle)<std::abs(full.angle));
+        mate.cancel();CHECK(!mate.active(1100));
+        mate.start(60,1000,320,"off");CHECK(!mate.active(1000));
         Clock clock;
         clock.set(900000, 880000, true, 1000, true);
         CHECK(clock.remaining(true, 3500) == 897500);
