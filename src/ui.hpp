@@ -45,7 +45,7 @@ class App {
     bool mate_armed_=false, mate_move_=false, result_pending_=false;
     std::map<std::string, std::vector<cairo_surface_t*>> shards_;
     void cache_shards();
-    void draw_mate(cairo_t*, char, double, double, double);
+    void draw_mate(cairo_t*, char, double, double, double, double, double, double);
     void cancel_mate();
     void motion_smoke_tick();
     bool online_ = false, flipped_ = false;
@@ -55,6 +55,7 @@ class App {
     guint timer_ = 0, smoke_timeout_ = 0;
     bool smoke_ = false;
     int smoke_step_ = 0, smoke_wait_ = 0;
+    bool smoke_burst_setup_=false;
     std::string screenshot_dir_;
     int smoke_result_ = 0;
     const Board &board() const { return reviewing_ ? review_board_ : online_ && client_.game.loaded ? client_.game.board : offline_->board(); }

@@ -407,7 +407,7 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
     }
     if(shattering && mate_.active(monotonic_ms())) {
         auto [px,py]=xy(mate_.square);
-        draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88);
+        draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88,x,y,size);
     }
     for (int i = 0; i < 8; i++) {
         text(cr, std::string(1, char('a' + (flip ? 7 - i : i))), x + i * cell + cell * .43,
@@ -861,6 +861,7 @@ void App::show_appearance() {
         gtk_window_present(GTK_WINDOW(appearance_));
         return;
     }
+    cancel_mate();
     animation_.finish();
     preview_board_ = Board();
     preview_animation_.finish();
@@ -1012,6 +1013,8 @@ void App::show_appearance() {
     auto motion = page("Движение");
     select(motion, "Анимация", "motion-style", &config_.motion,
            {{"off", "Выключена"}, {"soft", "Мягкая"}, {"expressive", "Выразительная"}});
+    select(motion, "Мат", "mate-effect", &config_.mate_effect,
+           {{"porcelain", "Фарфор"}, {"burst", "Разлёт"}});
     auto duration_row = gtk_hbox_new(FALSE, 10);
     pack(duration_row, label("Длительность"), true);
     auto duration = gtk_combo_box_new_text();
@@ -1213,7 +1216,7 @@ gboolean App::tick(gpointer p) {
             gtk_widget_queue_draw(a->preview_);
         }
         if(a->offline_smoke_.rfind("keyboard",0)==0 || a->offline_smoke_.rfind("fullscreen",0)==0) a->input_smoke_tick();
-        else if(a->offline_smoke_.rfind("motion-",0)==0) a->motion_smoke_tick();
+        else if(a->offline_smoke_.rfind("motion-",0)==0 || a->offline_smoke_.rfind("burst-",0)==0) a->motion_smoke_tick();
         else if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
         else if (!a->offline_smoke_.empty()) a->offline_smoke_tick();
         else if (a->smoke_) a->smoke_tick();

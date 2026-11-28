@@ -90,7 +90,7 @@ void App::sync_result() {
                 for(int s=0;s<64;s++) if(board().at(s)==(board().white()?'K':'k')) king=s;
                 // Last move lands before the king begins its independent visual effect.
                 auto start=animation_.active(monotonic_ms())?animation_.start_ms+animation_.duration:monotonic_ms();
-                mate_.start(king,start,config_.duration,config_.motion);result_pending_=true;
+                mate_.start(king,start,config_.duration,config_.motion,config_.mate_effect);result_pending_=true;
             } else {animation_.finish();show_result();}
             mate_armed_=false;mate_move_=false;update();
         }
