@@ -1264,15 +1264,15 @@ void App::results_smoke_tick() {
         if(smoke_step_==0) {
             Session s;s.start_fen="7k/8/5KQ1/8/8/8/8/8 w - - 0 1";s.moves={"g6h7"};s.terminal="resigned";
             check(offline_->replace(s),"synthetic tactic saved");show_review();smoke_step_=1;
-        } else if(smoke_step_==1) {
             if(offline_smoke_=="review-online") {
+                // Switch immediately; a fast engine may finish this short game before the next smoke tick.
                 check(review_.active(),"analysis active before online starts");
                 check(open_online("abcd1234","white"),"native online switch");smoke_step_=2;
-            } else {
-                check(review_.error.empty(),review_.error.c_str());if(!review_.complete())return;
-                select_review(1);check(review_.quality(0)==Quality::Blunder,"real Stockfish queen blunder");
-                capture(window_,"review-blunder.png");press(review_header_,"К доске");done();
             }
+        } else if(smoke_step_==1) {
+            check(review_.error.empty(),review_.error.c_str());if(!review_.complete())return;
+            select_review(1);check(review_.quality(0)==Quality::Blunder,"real Stockfish queen blunder");
+            capture(window_,"review-blunder.png");press(review_header_,"К доске");done();
         } else {
             check(!reviewing_ && !review_.active() && review_.reaped() && !offline_->engine_active(),"native online cancels and reaps both engines");
             check(!current_result(),"unconfirmed online cannot enable review");show_review();check(!reviewing_,"native live online review gate");
