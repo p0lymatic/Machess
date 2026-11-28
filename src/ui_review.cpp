@@ -205,7 +205,7 @@ void App::draw_review(cairo_t* cr,int w,int) {
     }
     text(cr,"РАЗБОР",16,top,12,"#aaaaaa",side);
     text(cr,std::to_string(review_ply_)+" / "+std::to_string(review_.game().moves.size()),16,top+22,21,"#eeeeee",side);
-    text(cr,"Оценка белых",16,top+58,13,"#aaaaaa",side);
+    text(cr,"Оценка белых",16,top+58,side<120?11:13,"#aaaaaa",side);
     text(cr,e?score_text(e->score):"…",16,top+78,28,config_.accent,side,true);
     if(review_ply_>0) if(auto q=review_.quality(review_ply_-1)) {
         draw_badge(cr,*q,16,top+121,18);text(cr,quality_name(*q),40,top+120,14,"#eeeeee",side-24);
@@ -215,10 +215,10 @@ void App::draw_review(cairo_t* cr,int w,int) {
         auto s=review_.summary(i==0);auto a=s.accuracy();
         std::ostringstream value;value<<(i==0?"Белые  ":"Чёрные  ");
         if(a) value<<std::fixed<<std::setprecision(1)<<*a<<"%";else value<<"—";
-        text(cr,value.str(),16,top+184+i*44,15,"#eeeeee",side);
+        text(cr,value.str(),16,top+184+i*44,side<120?11:15,"#eeeeee",side);
         text(cr,std::to_string(s.evaluated)+"/"+std::to_string(s.total)+
-            (s.evaluated<s.total?" · частично":s.forced?" · вын. "+std::to_string(s.forced):""),
-            16,top+205+i*44,11,"#aaaaaa",side);
+            (s.evaluated<s.total?" · частично":s.forced && side>=120?" · вын. "+std::to_string(s.forced):""),
+            16,top+205+i*44,side<120?9:11,"#aaaaaa",side);
     }
     auto progress=!review_.error.empty()?review_.error:review_.complete()?"Разбор завершён":
         "Позиции: "+std::to_string(review_.evaluated())+" / "+std::to_string(evals.size());
