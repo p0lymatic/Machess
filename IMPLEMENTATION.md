@@ -621,3 +621,85 @@ authenticated Lichess play/terminal stream with user credentials, real Maia/lc0.
 Fullscreen verified on desktop GTK2/Xvfb/Openbox only. No PGN, undo, sounds or
 other speculative features added. No host package/service/auth changes, no push.
 Pre-existing user changes to CODEX_RESULT.md were left untouched.
+
+## Optional board-wide king burst (2026-11-28)
+
+Добавлен отдельный сохраняемый `[appearance] mate_effect=porcelain|burst`:
+«Оформление → Движение → Мат → Фарфор / Разлёт». Отсутствующий/неверный ключ
+оставляет утверждённый Porcelain01 DEFAULT. Общие motion/duration не меняются;
+off отключает эффект, soft сохраняет прежний сдержанный фарфор.
+
+Разлёт использует 24 кэшированных неровных фрагмента выбранного короля/цвета/набора,
+детерминированные траектории по монотонному времени и нормированным координатам
+доски. Экранные цели покрывают четыре четверти даже от угла. Это Cairo overlay
+после неподвижных фигур, с clip по доске до translate/scale/rotate, без вспышек,
+звука, тряски камеры, покадрового SVG или создания больших поверхностей.
+Дополнительный bounded raster cache: 6×24×90×90×4 = 4 665 600 байт.
+
+Сохранён существующий gate нового подтверждённого мата и ожидание приземления
+последнего хода. Окно результата ждёт угасания; король скрыт до его закрытия.
+Flip/new game/review/settings/close очищают слой и отложенный результат. Для
+settings/close добавлено явное cancel_mate. Новых игровых команд, изменений
+правил, FEN, фигур, истории или формата autosave нет. Подробности: docs/burst-motion.md.
+
+Test-first evidence в artifacts/burst-motion/: config-red.log (runtime),
+poses-red.log (отсутствующий API модели), native-red.log (отсутствующий GTK selector),
+close-red.log (неочищенный deferred result). Соответствующие GREEN:
+config-green.log, poses-green.log, extended-final.log. Дополнительный mutation check:
+clip-mutation-red.log ожидаемо падает при временном отключении clip; рабочий clip
+восстановлен перед GREEN/коммитом/полным прогоном/пакетом.
+
+Фактически выполнены, все exit 0:
+
+- scripts/burst-motion-verify.sh: повторяет scripts/input-motion-verify.sh целиком,
+  затем 15 новых GTK-сценариев и MP4. 12/12 прежних suites; настоящий Stockfish 15.1
+  для уровней/цветов и полного разбора исходной партии; baseline, offline/SIGKILL,
+  results/review, Porcelain, keyboard, bare Xvfb и WM-confirmed fullscreen.
+  Старые подробные логи: artifacts/input-motion/{build-tests,stockfish,
+  review-stockfish,baseline,offline,review,native,preserved}.log.
+  Новые: artifacts/burst-motion/{verify,native}.log.
+- Новые GTK-сценарии: native selector/persistence, все наборы, белый и чёрный
+  проигравший король через законный ввод, restore/review, off/soft, cancellation,
+  ordinary check/resign/claimed draw, fixture gameFull/gameState/duplicate terminal,
+  small/flipped/fullscreen и close. 240 offscreen Cairo-вариантов проверяют
+  determinism, cap/partition, fade endpoint, четыре четверти, clip, пиксельно
+  неизменные остальные фигуры, точное восстановление после cancel и неизменные
+  байты уже завершённого autosave. Матрица использует доски 160/320/400/600px;
+  реальные GTK окна — 800×480 (доска 400px) и 640×400 (320px).
+- scripts/burst-package.sh: 12/12 повторно, отдельный amd64 deb в
+  artifacts/burst-package/machess_0.1.0_amd64.deb, 2 562 972 байта;
+  SHA-256 72da0709048b2385dd79ed30baa7abf087d4ccd60538d18a39e6f0f7317cebc3.
+  Лог: artifacts/burst-motion/package.log; checksum: artifacts/burst-package/SHA256SUMS.
+- scripts/verify-burst-installed.sh: этот deb установлен в свежих bounded
+  контейнерах без дерева исходников; /usr/bin/machess и установленные SVG проходят
+  все прежние native flows и все 15 burst-сценариев/240 raster cases. Лог:
+  artifacts/burst-motion/installed.log. Permission-denial fixture под root явно
+  пропущен; он прошёл в полном unprivileged source run.
+- sha256sum -c tests/input-preserved.sha256 и -c
+  artifacts/burst-motion/prior-packages.sha256: исходный save, Mandarin icon,
+  LICENSE и все четыре прежних deb сохранены. Итоги в preserved.log и
+  preserved-packages.log. Core/session/offline/engine/review/evaluation/protocol/
+  client/http и исходные SVG не менялись относительно be9d942.
+
+Все контейнеры: существующий machess-build:input, network=none, 2 CPU / 2 GiB,
+без swap, Ninja -j2. Ни установки пакетов хоста, ни изменений сервисов/auth,
+ни загрузки браузеров, ни внешней публикации/push не было.
+
+Финальные нативные материалы из установленного пакета:
+artifacts/burst-motion/burst-native.png и burst-native.mp4 (H.264, 800×480, 3.2s;
+10 выборочных кадров эффекта, затем реальный результат и доска после закрытия).
+MP4 timing — наблюдаемые интервалы PNG; два заключительных экрана удерживаются
+по 0.8s. Результат — root capture, обрезанный до области приложения (0,0,800,480).
+Это не интерполяция/HTML/старый Python prototype и не замер FPS устройства.
+ffprobe и полное декодирование ffmpeg завершились exit 0; preview-probe.json,
+preview.log и burst-native.json содержат параметры/происхождение кадров.
+Прочие PNG: installed/native/{burst-small,burst-flipped,burst-fullscreen,
+burst-geometric,burst-minimal,burst-black}; selector — burst-expressive/burst-selector.png.
+
+Сопоставление с design/reference-v3/game.png/appearance.png/styles.png и HTML/
+оригинальными paths/motion: при 800×480 сохранена центральная доска x=200,
+400px, игроки слева и ходы справа. GTK desktop header — нативный, без дубликата
+OS status bar. Фарфор, palette, piece assets, Mandarin icon и native controls
+сохранены. ARM/Hildon/Leste/N900 сборка/поведение/FPS и авторизованный Lichess
+не проверены; online gate проверялся только офлайн NDJSON fixtures, без аккаунта
+и без сети. Новых заявлений об authenticated flow или device performance нет.

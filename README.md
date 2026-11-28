@@ -162,3 +162,19 @@ scripts/verify-input-installed.sh
 лишь запрос; fullscreen не считается подтверждённым. Доказательства:
 `artifacts/input-motion/`, пакет `artifacts/input-package/machess_0.1.0_amd64.deb`.
 Для полного прогона нужен прежний mate fixture из `artifacts/mate-probe/`.
+
+Дополнительный эффект мата: «Оформление → Движение → Мат → Разлёт».
+По умолчанию остаётся «Фарфор». Выбор сохраняется отдельно от общей анимации и её
+длительности. «Выключена» отключает эффект; «Мягкая» сохраняет сдержанный фарфор.
+Разлёт ограничен доской и не меняет позицию, историю или сохранение.
+
+```sh
+scripts/burst-motion-verify.sh
+scripts/burst-package.sh
+scripts/verify-burst-installed.sh
+```
+
+Проверки используют существующий `machess-build:input`, 2 CPU / 2 GiB, Ninja `-j2`.
+Нативные PNG и выборочный MP4: `artifacts/burst-motion/`; отдельный пакет:
+`artifacts/burst-package/`. MP4 собирается из реально захваченных GTK2-кадров,
+без интерполяции; это desktop fallback, а не замер частоты кадров Maemo.
