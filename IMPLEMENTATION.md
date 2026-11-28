@@ -520,3 +520,41 @@ performance measurement). Compared with the approved study and v3 PNGs: native
 400px centered board, player panel left, moves right, native compact header,
 no fake OS chrome. Desktop fallback only; no Maemo hardware/authenticated
 Lichess claim.
+
+## Keyboard and native fullscreen slice (2026-11-28)
+
+Board-focused coordinate editing supports case-insensitive square+Enter,
+full UCI command+Enter (optional q/r/b/n) and keypad Enter. Typing never commits
+or selects a piece. Arrows move a dashed focus cursor in visual directions,
+including flip and edge clamp; Enter invokes the pointer selection/promotion
+path. Invalid/illegal full commands are checked before selection/submission.
+Backspace only edits, Escape clears coordinates/source before fullscreen exit.
+Tab/ShiftTab and review Left/Right/Home/End/Escape retain native behavior.
+The board handler requires board focus and rejects modal grabs. Native entries,
+color selection and file chooser dialogs retain their own typing and shortcuts.
+Bot-side, terminal, online pending/other-turn guards use the shared input gate;
+live online still cannot start either engine or review.
+
+Fullscreen uses gtk_window_fullscreen/unfullscreen, with menu, Ctrl+Enter,
+F11 and legacy F6. Actual state and persisted `[window] fullscreen=true/false`
+come from window-state-event; a request alone never sets the actual flag.
+Native menu scrolling keeps the pointer exit reachable at 800x480. On Hildon,
+where the WM may hide its app-menu chrome in fullscreen, a compact native
+exit/menu row appears only in confirmed fullscreen. Review's «К доске» returns
+to it. This Hildon path is provided but not compiled on this GTK2 development
+host. No fake OS bar is drawn and no game/engine operation is invoked by
+fullscreen requests or state updates. Session save and preferences are separate.
+
+Test-first parser/state RED: `artifacts/keyboard-red.log`; native behavioral RED:
+`artifacts/keyboard-native-red.log` (e2 Enter did not select). Focused GREEN:
+`artifacts/keyboard-tests.log` (12/12), `keyboard-native.log`,
+`keyboard-focus.log`, `keyboard-baseline.log`, `fullscreen-request.log`,
+`fullscreen-wm.log`. Real GTK events are dispatched through GtkWindow's focus
+path; promotion buttons are activated by keyboard, not by committing a chosen
+move directly. Color/file native fields also exercised. The WM scenario waits
+for real window-state-event and checks GDK_WINDOW_STATE_FULLSCREEN, actual
+800x480 allocation, centered 400px board, pointer exit, preference roundtrip,
+and identical saved-session bytes before/after cursor/fullscreen actions.
+Bare Xvfb separately checks that an unhonored request is not reported/persisted
+as success. Native screenshots show typed coordinates, distinct source/cursor,
+flipped board, review and actual fullscreen.

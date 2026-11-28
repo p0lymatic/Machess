@@ -146,6 +146,15 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     pack(header, menu_);
     pack(root, header);
 #else
+    // Hildon may hide the WM app-menu chrome in fullscreen. Keep a native pointer exit.
+    auto fullscreen_actions=gtk_hbox_new(FALSE,8);
+    normal_header_=fullscreen_actions;
+    gtk_container_set_border_width(GTK_CONTAINER(fullscreen_actions),4);
+    pack(fullscreen_actions,action("Выйти из полного экрана",[this]{request_fullscreen(false);}),true);
+    menu_=action("Меню",[this]{show_menu(menu_);});pack(fullscreen_actions,menu_);
+    pack(root,fullscreen_actions);
+    gtk_widget_show_all(fullscreen_actions);gtk_widget_hide(fullscreen_actions);
+    gtk_widget_set_no_show_all(fullscreen_actions,TRUE);
     auto native_menu = hildon_app_menu_new();
     for (auto item : std::vector<std::pair<const char *, std::function<void()>>>{
              {"Локальная партия", [this] { local_game(); }},
@@ -601,6 +610,9 @@ void App::offline_changed() {
 }
 void App::update() {
     if (!window_) return;
+#ifdef HAVE_HILDON
+    if(normal_header_)gtk_widget_set_visible(normal_header_,fullscreen_.actual && !reviewing_);
+#endif
     const char* title = online_ ? "Machess · Lichess" : offline_->record().mode == "bot" ? "Machess · С компьютером" : "Machess · Локальная партия";
     if (title_) gtk_label_set_text(GTK_LABEL(title_), title);
     gtk_window_set_title(GTK_WINDOW(window_), title);

@@ -63,7 +63,7 @@ int main() {
         mate.start(60,1000,320,"off");CHECK(!mate.active(1000));
         BoardInput keys;
         auto type=[&](const std::string& s){for(char ch:s)keys.type(ch);};
-        type("E2");auto cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==12);
+        type("E2");CHECK(!keys.visible && keys.cursor==12);auto cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==12);
         type("e4");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==28);
         type("e2e4");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Move && cmd.from==12 && cmd.to==28 && !cmd.promotion);
         type("a7a8N");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Move && cmd.promotion=='n');
@@ -72,6 +72,7 @@ int main() {
         }
         type("e3");CHECK(keys.backspace() && keys.buffer=="e");type("2");CHECK(keys.enter().to==12);
         type("e");CHECK(keys.escape() && keys.buffer.empty());CHECK(!keys.escape());
+        type("e");keys.arrow(0,0,false);CHECK(keys.buffer.empty());
         keys.cursor=0;keys.arrow(-1,0,false);CHECK(keys.cursor==0 && keys.visible);
         keys.arrow(0,-1,false);CHECK(keys.cursor==8); // visual up = rank up
         keys.arrow(1,0,true);CHECK(keys.cursor==8); // visual right = file down, edge clamp

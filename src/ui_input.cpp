@@ -5,6 +5,13 @@
 #include <stdexcept>
 namespace machess {
 namespace {
+GtkWidget* find_entry(GtkWidget* root) {
+    if(GTK_IS_ENTRY(root) && !GTK_IS_SPIN_BUTTON(root) && gtk_widget_get_visible(root))return root;
+    if(!GTK_IS_CONTAINER(root))return nullptr;
+    auto children=gtk_container_get_children(GTK_CONTAINER(root));GtkWidget* found=nullptr;
+    for(auto c=children;c && !found;c=c->next)found=find_entry(GTK_WIDGET(c->data));
+    g_list_free(children);return found;
+}
 GtkWidget* find_button(GtkWidget* root,const std::string& name) {
     if(GTK_IS_BUTTON(root) && gtk_button_get_label(GTK_BUTTON(root)) && name==gtk_button_get_label(GTK_BUTTON(root)))return root;
     if(!GTK_IS_CONTAINER(root))return nullptr;
@@ -128,6 +135,12 @@ void App::input_smoke_tick() {
     auto type=[&](const std::string& s){for(char c:s)key(gdk_unicode_to_keyval(c));};
     auto enter=[&](const std::string& s){type(s);key(GDK_Return);};
     auto done=[&]{std::cout<<"native input "<<offline_smoke_<<" OK actual_fullscreen="<<fullscreen_.actual<<" plies="<<offline_->record().moves.size()<<"\n";gtk_widget_destroy(window_);};
+    static std::string save_before_fullscreen;
+    auto saved_bytes=[&] {
+        auto path=config_path_.substr(0,config_path_.find_last_of('/'))+"/state/session.json";
+        gchar* data=nullptr;gsize size=0;check(g_file_get_contents(path.c_str(),&data,&size,nullptr),"read actual smoke save");
+        std::string result(data,size);g_free(data);return result;
+    };
     if(offline_smoke_=="keyboard") {
         if(smoke_step_==0) {
             local_game();config_.motion="off";gtk_widget_grab_focus(canvas_);
@@ -155,7 +168,18 @@ void App::input_smoke_tick() {
             check(std::string(gtk_entry_get_text(GTK_ENTRY(entry)))=="e4" && keyboard_.buffer.empty() && selected_==-1 && !fullscreen_.requested,"native entry/dialog focus isolation");
             // Even a directly delivered board event is rejected while a modal grab is active.
             smoke_key(canvas_,GDK_e);check(keyboard_.buffer.empty(),"modal cannot enter board moves");
-            gtk_widget_destroy(d);gtk_widget_grab_focus(canvas_);
+            gtk_widget_destroy(d);
+            for(bool color:{true,false}) {
+                GtkWidget* dialog=color?gtk_color_selection_dialog_new("Цвет"):
+                    gtk_file_chooser_dialog_new("Файл",GTK_WINDOW(window_),GTK_FILE_CHOOSER_ACTION_SAVE,"Закрыть",GTK_RESPONSE_CANCEL,nullptr);
+                gtk_window_set_transient_for(GTK_WINDOW(dialog),GTK_WINDOW(window_));gtk_window_set_modal(GTK_WINDOW(dialog),TRUE);
+                gtk_widget_show_all(dialog);auto field=find_entry(dialog);check(field,"native color/file entry");
+                gtk_entry_set_text(GTK_ENTRY(field),"");gtk_widget_grab_focus(field);
+                smoke_key(dialog,GDK_e);smoke_key(dialog,GDK_2);smoke_key(dialog,GDK_F11);
+                check(std::string(gtk_entry_get_text(GTK_ENTRY(field)))=="e2" && keyboard_.buffer.empty() && !fullscreen_.requested && offline_->record().moves.empty(),"native color/file chooser focus isolation");
+                gtk_widget_destroy(dialog);
+            }
+            gtk_widget_grab_focus(canvas_);
             key(GDK_Tab);check(gtk_window_get_focus(GTK_WINDOW(window_))!=canvas_,"Tab keeps native focus navigation");
             gtk_widget_grab_focus(canvas_);smoke_step_=1;return;
         }
@@ -200,7 +224,7 @@ void App::input_smoke_tick() {
     if(offline_smoke_=="fullscreen") {
         auto state=bool(gdk_window_get_state(window_->window)&GDK_WINDOW_STATE_FULLSCREEN);
         if(smoke_step_==0) {
-            local_game();gtk_widget_grab_focus(canvas_);show_menu(menu_);
+            local_game();save_before_fullscreen=saved_bytes();gtk_widget_grab_focus(canvas_);show_menu(menu_);
             auto tops=gtk_window_list_toplevels();GtkWidget* button=nullptr;
             for(auto t=tops;t && !button;t=t->next)button=find_button(GTK_WIDGET(t->data),"На весь экран");
             g_list_free(tops);
@@ -210,6 +234,8 @@ void App::input_smoke_tick() {
             if(!fullscreen_.actual)return;
             check(state && Config::load(config_path_).fullscreen,"actual WM state event and persisted preference");
             check(window_->allocation.width==800 && window_->allocation.height==480 && cell_==50 && bx_==200,"actual 800x480 fullscreen layout");
+            std::cout<<"native WM confirmed fullscreen event + GDK state, content="<<window_->allocation.width<<"x"<<window_->allocation.height<<" board="<<cell_*8<<"\n";
+            check(saved_bytes()==save_before_fullscreen,"fullscreen does not rewrite autosave");
             capture(window_,"fullscreen-wm.png");enter("e2");type("e");key(GDK_Escape);
             check(fullscreen_.actual && selected_==-1 && keyboard_.buffer.empty(),"Escape selection priority before fullscreen");
             key(GDK_Return,GDK_CONTROL_MASK);smoke_step_=2;return;
@@ -232,10 +258,11 @@ void App::input_smoke_tick() {
             show_menu(menu_);auto tops=gtk_window_list_toplevels();GtkWidget* button=nullptr;
             for(auto t=tops;t && !button;t=t->next)button=find_button(GTK_WIDGET(t->data),"Выйти из полного экрана");
             g_list_free(tops);
-            check(button,"reachable pointer exit menu");gtk_button_clicked(GTK_BUTTON(button));smoke_step_=6;return;
+            check(button,"reachable pointer exit menu");capture(gtk_widget_get_toplevel(button),"fullscreen-exit-menu.png");gtk_button_clicked(GTK_BUTTON(button));smoke_step_=6;return;
         }
         if(fullscreen_.actual)return;
         check(!state && !Config::load(config_path_).fullscreen && store_->load()->moves.empty() && !offline_->engine_active(),"view-only fullscreen preserves save and engine state");
+        check(saved_bytes()==save_before_fullscreen,"all fullscreen/cursor actions leave identical save bytes");
         capture(window_,"fullscreen-exited.png");done();return;
     }
 }
