@@ -18,6 +18,7 @@ struct Session {
     std::string online_id, owner;
     std::string server_status, server_winner; // only server-confirmed completed online history
     Board replay(std::vector<std::string>* sans = nullptr) const;
+    bool completed() const;
 };
 class SessionStore {
     int dir_ = -1, lock_ = -1;

@@ -49,6 +49,10 @@ void write_all(int fd, const std::string& s) {
     while(off<s.size()) { auto n=write(fd,s.data()+off,s.size()-off); if(n<0 && errno==EINTR) continue; require(n>0); off+=n; }
 }
 }
+bool Session::completed() const {
+    if(mode=="online") return terminal=="finished" && confirmed_finish(server_status,server_winner);
+    return terminal!="playing" || !replay().outcome().empty();
+}
 Board Session::replay(std::vector<std::string>* sans) const {
     require(mode=="local" || mode=="bot" || mode=="online");
     require(terminal=="playing" || terminal=="draw" || terminal=="resigned" || terminal=="finished");

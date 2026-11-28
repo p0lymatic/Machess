@@ -1,10 +1,11 @@
 #pragma once
 #include "session.hpp"
 #include "model.hpp"
+#include "evaluation.hpp"
 #include <functional>
 #include <map>
 namespace machess {
-struct EngineReply { unsigned generation; std::string uci; };
+struct EngineReply { unsigned generation; std::string uci; std::optional<Evaluation> evaluation; };
 // Polled from the GTK main loop; no synchronous reads/waits or shell.
 class Uci {
     enum class Phase { Off, Uci, ReadyWait, Ready, Search } phase_ = Phase::Off;
@@ -18,6 +19,9 @@ class Uci {
     int handshake_ms_;
     int64_t deadline_=0;
     Board position_;
+    bool analysis_=false;
+    std::optional<Evaluation> evaluation_;
+    std::map<std::string,Evaluation> analysis_lines_;
     std::optional<EngineReply> result_;
     void send(const std::string&);
     void line(const std::string&);
@@ -31,8 +35,9 @@ class Uci {
     Uci(const Uci&)=delete;
     Uci& operator=(const Uci&)=delete;
     static std::string discover();
-    void start(const EngineSettings&, unsigned generation);
+    void start(const EngineSettings&, unsigned generation, bool analysis=false);
     void search(const Session&,unsigned generation);
+    void analyse(const Session& completed, size_t ply, unsigned generation);
     void tick();
     void stop();
     bool ready() const {return phase_==Phase::Ready;}

@@ -24,6 +24,24 @@ for line in sys.stdin:
     elif line.startswith('position '): position=line
     elif line=='isready': print('readyok',flush=True)
     elif line.startswith('go '):
+        if mode.startswith('review'):
+            assert 'setoption name Threads value 1' in commands
+            assert 'setoption name Hash value 16' in commands
+            assert 'setoption name Skill Level value 18' in commands
+            assert line=='go movetime 350 depth 16 nodes 150000'
+            if mode=='reviewcrash': sys.exit(4)
+            if mode=='reviewbad':
+                print('info depth 12 score cp 1 lowerbound pv e2e4',flush=True)
+                print('bestmove e2e4',flush=True)
+                continue
+            black=position.endswith('moves e2e4')
+            move='e7e5' if black else 'e2e4'
+            score=-20 if black else 30
+            time.sleep(.04)
+            print(f'info depth 12 multipv 1 score cp {score} pv {move}',flush=True)
+            if mode=='reviewfallback' and not black: print('info depth 13 score cp 80 pv d2d4',flush=True)
+            print('bestmove '+move,flush=True)
+            continue
         expected=['setoption name Threads value 1']
         if mode=='maia':
             expected+=['setoption name Backend value blas','go nodes 1']

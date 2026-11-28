@@ -27,7 +27,7 @@ void Uci::send(const std::string& s) {
     pending_+=s+"\n";
 }
 void Uci::stop() {
-    ++generation_; result_.reset(); phase_=Phase::Off;
+    ++generation_; result_.reset(); evaluation_.reset(); analysis_lines_.clear(); phase_=Phase::Off;
     if(pid_>0) {
         // Best effort graceful commands, then terminate. No output can enter the next search.
         const char commands[]="stop\nquit\n";
@@ -43,10 +43,11 @@ Uci::~Uci() {
     for(auto p:retiring_) {kill(p,SIGKILL); while(waitpid(p,nullptr,0)<0 && errno==EINTR) {} }
 }
 void Uci::fail(const std::string& s) {stop();error=s;}
-void Uci::start(const EngineSettings& s,unsigned gen) {
-    stop();error.clear();identity.clear();options_.clear();skill=0;settings_=s;generation_=gen;
+void Uci::start(const EngineSettings& s,unsigned gen,bool analysis) {
+    stop();error.clear();identity.clear();options_.clear();skill=0;settings_=s;generation_=gen;analysis_=analysis;
     try {
         think_limit(s.level);
+        if(analysis_ && s.profile!="stockfish") throw std::runtime_error("Для разбора нужен Stockfish");
         if(s.profile!="stockfish" && s.profile!="maia1") throw std::runtime_error("Неизвестный профиль движка");
         std::string exe=s.executable.empty()?(s.profile=="stockfish"?discover():""):s.executable;
         if(!safe(exe) || exe.empty() || access(exe.c_str(),X_OK)!=0) throw std::runtime_error("Движок не найден. Выберите исполняемый файл");
@@ -91,10 +92,11 @@ void Uci::configure() {
     if(settings_.profile=="stockfish") {
         auto i=options_.find("Skill Level");
         if(i==options_.end() || i->second.type!="spin" || i->second.min<0 || i->second.max>1000 || i->second.max-i->second.min<7) throw std::runtime_error("Нужен Stockfish с Skill Level");
-        skill=i->second.min+(i->second.max-i->second.min)*(settings_.level-1)/7;
+        skill=analysis_?i->second.max:i->second.min+(i->second.max-i->second.min)*(settings_.level-1)/7;
         spin("Threads",1);spin("Hash",16);set("Ponder","false","check");
         if(options_.count("UCI_LimitStrength")) set("UCI_LimitStrength","false","check");
         spin("Skill Level",skill);
+        if(analysis_ && options_.count("MultiPV")) spin("MultiPV",1);
     } else {
         set("WeightsFile",settings_.weights,"string");
         auto i=options_.find("Backend");
@@ -120,7 +122,16 @@ void Uci::line(const std::string& s) {
             o.choices=" "+s.substr(t+6)+" ";options_[name]=o;
         } else if(s=="uciok") configure();
     } else if(phase_==Phase::ReadyWait && s=="readyok") phase_=Phase::Ready;
-    else if(s.rfind("bestmove ",0)==0) {
+    else if(analysis_ && phase_==Phase::Search && s.rfind("info ",0)==0) {
+        if(auto e=parse_info(s,position_.white())) {
+            auto b=position_;bool legal=true;
+            for(auto& u:e->pv) if(!b.play_uci(u)) {legal=false;break;}
+            if(legal) {
+                auto it=analysis_lines_.find(e->pv.front());
+                if(it==analysis_lines_.end() || e->depth>=it->second.depth) analysis_lines_[e->pv.front()]=*e;
+            }
+        }
+    } else if(s.rfind("bestmove ",0)==0) {
         if(phase_!=Phase::Search) throw std::runtime_error("Неожиданный ответ движка");
         std::istringstream in(s.substr(9));std::string u;in>>u;
         if(u=="0000" || u=="(none)") {
@@ -128,11 +139,14 @@ void Uci::line(const std::string& s) {
             throw std::runtime_error("Движок не вернул ход");
         }
         if(!position_.find(u)) throw std::runtime_error("Движок вернул недопустимый ход");
-        result_=EngineReply{generation_,u};phase_=Phase::Ready;
+        if(analysis_) {auto it=analysis_lines_.find(u);if(it!=analysis_lines_.end()) evaluation_=it->second;}
+        if(analysis_ && !evaluation_) throw std::runtime_error("Движок не вернул точную оценку");
+        if(analysis_ && evaluation_->pv.front()!=u) throw std::runtime_error("Оценка не совпадает с ответом движка");
+        result_=EngineReply{generation_,u,evaluation_};phase_=Phase::Ready;
     }
 }
 void Uci::search(const Session& s,unsigned gen) {
-    if(!ready() || gen!=generation_ || s.mode!="bot" || s.terminal!="playing") throw std::runtime_error("Поиск недоступен");
+    if(analysis_ || !ready() || gen!=generation_ || s.mode!="bot" || s.terminal!="playing") throw std::runtime_error("Поиск недоступен");
     position_=s.replay(); if(!position_.outcome().empty()) return;
     auto limits=think_limit(settings_.level);
     std::string command="position fen "+s.start_fen+" moves";
@@ -140,6 +154,19 @@ void Uci::search(const Session& s,unsigned gen) {
     send(command);
     send(settings_.profile=="maia1"?"go nodes 1":"go movetime "+std::to_string(limits.milliseconds)+" depth "+std::to_string(limits.depth));
     phase_=Phase::Search;deadline_=monotonic_ms()+(settings_.profile=="maia1"?15000:limits.milliseconds+handshake_ms_);
+}
+void Uci::analyse(const Session& s,size_t ply,unsigned gen) {
+    if(!analysis_ || !ready() || gen!=generation_ || !s.completed() || ply>s.moves.size())
+        throw std::runtime_error("Разбор недоступен");
+    Session prefix=s;prefix.mode="local";prefix.terminal="playing";
+    prefix.server_status.clear();prefix.server_winner.clear();prefix.moves.resize(ply);
+    position_=prefix.replay();
+    if(!position_.outcome().empty()) throw std::runtime_error("Конечная позиция");
+    evaluation_.reset();result_.reset();analysis_lines_.clear();
+    std::string command="position fen "+s.start_fen+" moves";
+    for(auto& m:prefix.moves) command+=" "+m;
+    send(command);send("go movetime "+std::to_string(review_ms)+" depth "+std::to_string(review_depth)+" nodes "+std::to_string(review_nodes));
+    phase_=Phase::Search;deadline_=monotonic_ms()+review_ms+handshake_ms_;
 }
 void Uci::tick() {
     for(auto it=retiring_.begin();it!=retiring_.end();) {
