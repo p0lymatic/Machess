@@ -39,6 +39,12 @@ if get_option('tests')
   test('result identity and server terminal gate', result_test)
 endif
 
+evaluation = static_library('machess-evaluation', 'src/evaluation.cpp', include_directories: inc)
+if get_option('tests')
+  evaluation_test = executable('evaluation-test', 'tests/evaluation_test.cpp', link_with: [evaluation, core], include_directories: inc)
+  test('UCI scores mates and move quality', evaluation_test)
+endif
+
 engine = static_library('machess-engine', 'src/engine.cpp', include_directories: inc, dependencies: glib)
 if get_option('tests')
   engine_test = executable('engine-test', 'tests/engine_test.cpp', link_with: [engine, session, model, core], include_directories: inc, dependencies: [glib, json])
