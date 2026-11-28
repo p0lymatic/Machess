@@ -110,7 +110,7 @@ void App::draw_keyboard(cairo_t* cr) {
         double dash[2]={4,3};cairo_set_dash(cr,dash,2,0);cairo_stroke(cr);cairo_restore(cr);
     }
     std::string feedback=!keyboard_.buffer.empty()?keyboard_.buffer:!key_feedback_.empty()?key_feedback_:keyboard_.visible?coord(keyboard_.cursor):"";
-    if(!feedback.empty())text(cr,feedback,16,by_+cell_*8-24,17,config_.accent,bx_-40);
+    if(!feedback.empty())text(cr,feedback,16,by_+cell_*8+5,12,config_.accent,bx_-40);
 }
 
 void App::smoke_key(GtkWidget* target,guint key,GdkModifierType state) {
@@ -181,9 +181,13 @@ void App::input_smoke_tick() {
             }
             gtk_widget_grab_focus(canvas_);
             key(GDK_Tab);check(gtk_window_get_focus(GTK_WINDOW(window_))!=canvas_,"Tab keeps native focus navigation");
-            gtk_widget_grab_focus(canvas_);smoke_step_=1;return;
+            gtk_widget_grab_focus(canvas_);key(GDK_Up);type("e4");
+            gtk_window_resize(GTK_WINDOW(window_),640,400);smoke_step_=1;return;
         }
         if(smoke_step_==1) {
+            check(canvas_->allocation.width==640 && cell_*8<=canvas_->allocation.height-36,"resized input board remains square and bounded");
+            capture(window_,"keyboard-resized.png");keyboard_.reset();key_feedback_.clear();
+            gtk_window_resize(GTK_WINDOW(window_),800,480);
             Session s;s.start_fen="4k3/P7/8/8/8/8/8/4K3 w - - 0 1";
             check(offline_->replace(s),"promotion fixture");enter("a7a8n");
             check(board().at(56)=='N' && offline_->record().moves.size()==1,"shortcut explicit underpromotion");
