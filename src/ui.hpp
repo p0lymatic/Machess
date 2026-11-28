@@ -45,9 +45,10 @@ class App {
     bool mate_armed_=false, mate_move_=false, result_pending_=false;
     std::map<std::string, std::vector<cairo_surface_t*>> shards_;
     void cache_shards();
-    void draw_mate(cairo_t*, char, double, double, double, double, double, double);
+    void draw_mate(cairo_t*, char, double, double, double, double, double, double, int64_t);
     void cancel_mate();
     void motion_smoke_tick();
+    void burst_render_smoke();
     bool online_ = false, flipped_ = false;
     int selected_ = -1, move_scroll_ = 0;
     std::map<std::string, cairo_surface_t *> assets_;

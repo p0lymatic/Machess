@@ -45,6 +45,9 @@ int main() {
         CHECK(effect_value({{"mate_effect","invalid"}})=="porcelain");
         CHECK(effect_value({{"mate_effect","Burst"}})=="porcelain");
         CHECK(effect_value({{"mate_effect","burst"}})=="burst");
+        CHECK(g_file_set_contents(path.c_str(),"[appearance]\nmotion=soft\nduration=240\npieces=minimal\n",-1,nullptr));
+        auto legacy=Config::load(path);unlink(path.c_str());
+        CHECK(legacy.mate_effect=="porcelain" && legacy.motion=="soft" && legacy.duration==240 && legacy.pieces=="minimal");
         auto burst_config=Config::validated({{"mate_effect","burst"},{"motion","off"},{"duration","240"}});
         burst_config.save(path);auto burst_loaded=Config::load(path);unlink(path.c_str());
         CHECK(burst_loaded.motion=="off" && burst_loaded.duration==240);

@@ -207,6 +207,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
                      this);
     g_signal_connect(window_, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer p) {
                          auto a = static_cast<App *>(p);
+                         a->cancel_mate();
                          a->window_ = nullptr;
                          if (gtk_main_level())
                              gtk_main_quit();
@@ -407,7 +408,7 @@ void App::draw_board(cairo_t *cr, const Board &b, double x, double y, double siz
     }
     if(shattering && mate_.active(monotonic_ms())) {
         auto [px,py]=xy(mate_.square);
-        draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88,x,y,size);
+        draw_mate(cr,b.at(mate_.square),px+cell*.06,py+cell*.06,cell*.88,x,y,size,monotonic_ms());
     }
     for (int i = 0; i < 8; i++) {
         text(cr, std::string(1, char('a' + (flip ? 7 - i : i))), x + i * cell + cell * .43,

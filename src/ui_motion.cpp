@@ -20,29 +20,29 @@ void App::cache_shards() {
     for(const auto& kv:assets_) {
         if(kv.first.back()!='k')continue;
         for(bool burst: {false,true}) {
-        auto& layers=shards_[kv.first+(burst?":burst":"")];
-        for(int i=0;i<(burst?burst_shard_count:9);i++) layers.push_back(cairo_image_surface_create(CAIRO_FORMAT_ARGB32,90,90));
-        cairo_surface_flush(kv.second);
-        auto data=cairo_image_surface_get_data(kv.second);int stride=cairo_image_surface_get_stride(kv.second);
-        for(int y=0;y<90;y++)for(int x=0;x<90;x++) {
-            int i=burst?burst_shard((x+.5)*144/90,(y+.5)*144/90):porcelain_shard((x+.5)*144/90,(y+.5)*144/90);
-            auto dest=cairo_image_surface_get_data(layers[i])+y*cairo_image_surface_get_stride(layers[i]);
-            reinterpret_cast<uint32_t*>(dest)[x]=reinterpret_cast<uint32_t*>(data+y*stride)[x];
-        }
-        for(auto layer:layers) {
-            cairo_surface_mark_dirty(layer);
-            auto pixels=cairo_image_surface_get_data(layer);int step=cairo_image_surface_get_stride(layer);
-            int xmin=90,xmax=0,ymin=90,ymax=0;
-            for(int y=0;y<90;y++)for(int x=0;x<90;x++) if(reinterpret_cast<uint32_t*>(pixels+y*step)[x]) {
-                xmin=std::min(xmin,x);xmax=std::max(xmax,x+1);ymin=std::min(ymin,y);ymax=std::max(ymax,y+1);
+            auto& layers=shards_[kv.first+(burst?":burst":"")];
+            for(int i=0;i<(burst?burst_shard_count:9);i++) layers.push_back(cairo_image_surface_create(CAIRO_FORMAT_ARGB32,90,90));
+            cairo_surface_flush(kv.second);
+            auto data=cairo_image_surface_get_data(kv.second);int stride=cairo_image_surface_get_stride(kv.second);
+            for(int y=0;y<90;y++)for(int x=0;x<90;x++) {
+                int i=burst?burst_shard((x+.5)*144/90,(y+.5)*144/90):porcelain_shard((x+.5)*144/90,(y+.5)*144/90);
+                auto dest=cairo_image_surface_get_data(layers[i])+y*cairo_image_surface_get_stride(layers[i]);
+                reinterpret_cast<uint32_t*>(dest)[x]=reinterpret_cast<uint32_t*>(data+y*stride)[x];
             }
-            auto center=new double[2]{(xmin+xmax)*.5*144/90,(ymin+ymax)*.5*144/90};
-            cairo_surface_set_user_data(layer,&shard_bounds_key,center,+[](void* p){delete[] static_cast<double*>(p);});
-        }
+            for(auto layer:layers) {
+                cairo_surface_mark_dirty(layer);
+                auto pixels=cairo_image_surface_get_data(layer);int step=cairo_image_surface_get_stride(layer);
+                int xmin=90,xmax=0,ymin=90,ymax=0;
+                for(int y=0;y<90;y++)for(int x=0;x<90;x++) if(reinterpret_cast<uint32_t*>(pixels+y*step)[x]) {
+                    xmin=std::min(xmin,x);xmax=std::max(xmax,x+1);ymin=std::min(ymin,y);ymax=std::max(ymax,y+1);
+                }
+                auto center=new double[2]{(xmin+xmax)*.5*144/90,(ymin+ymax)*.5*144/90};
+                cairo_surface_set_user_data(layer,&shard_bounds_key,center,+[](void* p){delete[] static_cast<double*>(p);});
+            }
         }
     }
 }
-void App::draw_mate(cairo_t* cr,char p,double x,double y,double size,double board_x,double board_y,double board_size) {
+void App::draw_mate(cairo_t* cr,char p,double x,double y,double size,double board_x,double board_y,double board_size,int64_t now) {
     bool burst=mate_.effect=="burst";
     auto key=config_.pieces+"-"+(std::isupper(p)?"w":"b")+"k";
     if(burst)key+=":burst";
@@ -50,7 +50,6 @@ void App::draw_mate(cairo_t* cr,char p,double x,double y,double size,double boar
     cairo_save(cr);
     if(burst) {cairo_rectangle(cr,board_x,board_y,board_size,board_size);cairo_clip(cr);}
     cairo_translate(cr,x,y);cairo_scale(cr,size/144,size/144);
-    auto now=monotonic_ms();
     for(int i=0;i<mate_.fragment_count();i++) {
         // Rotation around each fragment's cached alpha bounds, as in the motion study.
         auto layer=it->second[i];
@@ -74,6 +73,7 @@ void App::motion_smoke_tick() {
     auto check=[](bool ok,const char* what){if(!ok)throw std::runtime_error(what);};
     bool burst=offline_smoke_.rfind("burst-",0)==0;
     std::string scenario=burst?"motion-"+offline_smoke_.substr(6):offline_smoke_;
+    bool black_mate=scenario=="motion-black";
     if(burst && !smoke_burst_setup_ && scenario!="motion-restore") {
         check(config_.mate_effect=="porcelain","approved default remains Porcelain");
         show_appearance();auto selector=smoke_control(appearance_,"mate-effect");
@@ -84,6 +84,10 @@ void App::motion_smoke_tick() {
         gtk_combo_box_set_active(GTK_COMBO_BOX(selector),1);
         check(config_.mate_effect=="burst" && Config::load(config_path_).mate_effect=="burst","native selector persists burst");
         check(config_.motion==mode && config_.duration==duration,"mate selector leaves global motion intact");
+        if(scenario=="motion-geometric" || scenario=="motion-minimal" || black_mate) {
+            auto pieces=smoke_control(appearance_,"piece-style");check(pieces,"native piece selector");
+            gtk_combo_box_set_active(GTK_COMBO_BOX(pieces),scenario=="motion-geometric"?1:2);
+        }
         capture(appearance_,"burst-selector.png");gtk_widget_destroy(appearance_);
         smoke_burst_setup_=true;
         if(scenario=="motion-small") {gtk_window_resize(GTK_WINDOW(window_),640,400);return;}
@@ -93,6 +97,21 @@ void App::motion_smoke_tick() {
         gtk_window_resize(GTK_WINDOW(window_),640,400);return;
     }
     if(scenario=="motion-fullscreen" && (!fullscreen_.actual || window_->allocation.width!=800 || window_->allocation.height!=480 || cell_!=50 || bx_!=200))return;
+    if(scenario=="motion-check-resign") {
+        local_game();
+        for(auto u:{"e2e4","d7d5","f1b5"}) {smoke_click(std::string(u,2));smoke_click(std::string(u+2,2));}
+        sync_result();check(board().in_check(false) && !current_result() && !mate_.enabled && !result_pending_,"check never bursts");
+        capture(window_,"check-only.png");check(offline_->finish("resigned"),"resign fixture");offline_changed();sync_result();
+        check(result_panel_ && !mate_.enabled && !result_pending_,"resignation never bursts or delays result");gtk_widget_destroy(result_panel_);
+        local_game();
+        for(auto u:{"g1f3","g8f6","f3g1","f6g8","g1f3","g8f6","f3g1","f6g8"}) {
+            smoke_click(std::string(u,2));smoke_click(std::string(u+2,2));
+        }
+        check(board().claimable_draw() && offline_->finish("draw"),"legal threefold draw fixture");offline_changed();sync_result();
+        check(result_panel_ && !mate_.enabled && !result_pending_,"claimed draw never bursts");
+        std::cout<<"native burst check/resign/claimed-draw gates OK\n";gtk_widget_destroy(window_);return;
+    }
+    if(scenario=="motion-geometry") {burst_render_smoke();gtk_widget_destroy(window_);return;}
     if(scenario=="motion-online") {
         if(smoke_step_==0) {
             // Server-shaped stream fixtures through the real reconciler; no account/network.
@@ -133,23 +152,34 @@ void App::motion_smoke_tick() {
             }
         }
         if(scenario=="motion-flipped")flip_board();
-        smoke_click("f2");smoke_click("f3");smoke_click("e7");smoke_click("e5");
-        check(!mate_.enabled && !current_result(),"ordinary moves never shatter");
-        smoke_click("g2");smoke_click("g4");smoke_click("d8");smoke_click("h4");
-        check(offline_->record().moves.size()==4 && board().outcome()=="Мат","actual native mate input");
+        if(black_mate) {
+            for(auto u:{"e2e4","e7e5","f1c4","b8c6","d1h5","g8f6","h5f7"}) {
+                check(!mate_.enabled && !current_result(),"ordinary moves never shatter");
+                smoke_click(std::string(u,2));smoke_click(std::string(u+2,2));
+            }
+        } else {
+            smoke_click("f2");smoke_click("f3");smoke_click("e7");smoke_click("e5");
+            check(!mate_.enabled && !current_result(),"ordinary moves never shatter");
+            smoke_click("g2");smoke_click("g4");smoke_click("d8");smoke_click("h4");
+        }
+        check(offline_->record().moves.size()==(black_mate?7u:4u) && board().outcome()=="Мат","actual native mate input");
         smoke_step_=1;smoke_wait_=0;return;
     }
     if(smoke_step_==1 && scenario!="motion-off") {
         check(result_pending_ && !result_panel_,"result must wait for animation");
-        check(mate_.enabled && mate_.square==square("e1"),"newly confirmed mate starts effect");
+        check(mate_.enabled && mate_.square==square(black_mate?"e8":"e1"),"newly confirmed mate starts effect");
         if(burst) {
             check(mate_.effect==(scenario=="motion-soft"?"porcelain":"burst"),"selected burst respects soft semantics");
-            check(shards_.at(config_.pieces+"-wk:burst").size()==burst_shard_count,"bounded selected king fragment cache");
+            check(shards_.at(config_.pieces+(black_mate?"-bk:burst":"-wk:burst")).size()==burst_shard_count,"bounded selected king fragment cache");
             if(scenario=="motion-small")std::cout<<"native small allocation="<<window_->allocation.width<<"x"<<window_->allocation.height<<" board="<<cell_*8<<"\n";
             if(scenario=="motion-small")check(window_->allocation.width==640 && cell_*8<400,"actual small GTK board");
             if(scenario=="motion-fullscreen")check(fullscreen_.actual && window_->allocation.width==800 && cell_==50 && bx_==200,"actual WM fullscreen centered 400px board");
         }
         smoke_step_=2;
+    }
+    if(scenario=="motion-close" && smoke_step_==2) {
+        gtk_widget_destroy(window_);check(!mate_.enabled && !result_pending_,"closing app clears layers and stale deferred modal");
+        std::cout<<"native burst close cancellation OK\n";return;
     }
     if(scenario=="motion-cancel" && smoke_step_==2) {
         flip_board();check(!mate_.enabled && !result_pending_,"flip cancels mate and delayed dialog");
@@ -178,10 +208,10 @@ void App::motion_smoke_tick() {
     }
     check(!result_pending_ && !mate_.active(monotonic_ms()),"effect completes before result");
     if(scenario!="motion-off")check(mate_.enabled,"faded king must not flash back before result is dismissed");
-    check(board().at(square("e1"))=='K' && store_->load()->moves==offline_->record().moves,"king and durable game remain logical");
+    check(board().at(square(black_mate?"e8":"e1"))==(black_mate?'k':'K') && store_->load()->moves==offline_->record().moves,"king and durable game remain logical");
     capture(nullptr,"mate-held.png");capture(result_panel_,"mate-result.png");gtk_widget_destroy(result_panel_);
     check(!mate_.enabled,"closing result restores static king");update();capture(window_,"mate-board.png");
-    std::cout<<"native motion "<<offline_smoke_<<" OK cached partitions=6x(9+24) saved plies=4 frames="<<smoke_wait_/2<<"\n";
+    std::cout<<"native motion "<<offline_smoke_<<" OK cached partitions=6x(9+24) saved plies="<<offline_->record().moves.size()<<" frames="<<smoke_wait_/2<<"\n";
     gtk_widget_destroy(window_);
 }
 } // namespace machess

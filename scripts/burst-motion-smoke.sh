@@ -8,7 +8,7 @@ mkdir -p "$out"
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 export G_DEBUG=fatal-criticals XDG_DATA_HOME="$state/data" XDG_CONFIG_HOME="$state/config"
-for scenario in burst-expressive burst-restore burst-soft burst-off burst-cancel burst-online burst-small burst-flipped; do
+for scenario in burst-expressive burst-restore burst-soft burst-off burst-cancel burst-online burst-small burst-flipped burst-geometric burst-minimal burst-black burst-check-resign burst-geometry burst-close; do
     group=$scenario
     if [ "$scenario" = burst-restore ]; then group=burst-expressive; fi
     mkdir -p "$state/$group" "$out/$scenario"
