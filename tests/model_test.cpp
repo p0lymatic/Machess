@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "input.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -60,6 +61,32 @@ int main() {
         CHECK(std::abs(soft.dx)<std::abs(full.dx) && std::abs(soft.angle)<std::abs(full.angle));
         mate.cancel();CHECK(!mate.active(1100));
         mate.start(60,1000,320,"off");CHECK(!mate.active(1000));
+        BoardInput keys;
+        auto type=[&](const std::string& s){for(char ch:s)keys.type(ch);};
+        type("E2");auto cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==12);
+        type("e4");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Square && cmd.to==28);
+        type("e2e4");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Move && cmd.from==12 && cmd.to==28 && !cmd.promotion);
+        type("a7a8N");cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Move && cmd.promotion=='n');
+        for(auto bad:{"e9","2e","e2e9","e2e4q","abc","e2e4nn","e2e4xxxxxx"}) {
+            type(bad);cmd=keys.enter();CHECK(cmd.kind==BoardCommand::Invalid && keys.buffer.empty());
+        }
+        type("e3");CHECK(keys.backspace() && keys.buffer=="e");type("2");CHECK(keys.enter().to==12);
+        type("e");CHECK(keys.escape() && keys.buffer.empty());CHECK(!keys.escape());
+        keys.cursor=0;keys.arrow(-1,0,false);CHECK(keys.cursor==0 && keys.visible);
+        keys.arrow(0,-1,false);CHECK(keys.cursor==8); // visual up = rank up
+        keys.arrow(1,0,true);CHECK(keys.cursor==8); // visual right = file down, edge clamp
+        keys.cursor=63;keys.arrow(0,1,true);CHECK(keys.cursor==63);
+        keys.cursor=28;keys.arrow(-1,0,true);CHECK(keys.cursor==29);
+        keys.arrow(0,-1,true);CHECK(keys.cursor==21);
+        CHECK(keys.enter().to==21);keys.reset();CHECK(!keys.visible && keys.buffer.empty());
+        FullscreenState fs;
+        CHECK(fs.toggle() && !fs.actual && fs.requested); // request alone proves nothing
+        fs.observe(false);CHECK(!fs.actual && !fs.requested); // WM rejection
+        fs.toggle();fs.observe(true);CHECK(fs.actual && fs.requested);
+        CHECK(!fs.toggle() && fs.actual);fs.observe(false);CHECK(!fs.actual);
+        CHECK(!Config::validated({{"fullscreen","bogus"}}).fullscreen);
+        CHECK(Config::validated({{"fullscreen","true"}}).fullscreen);
+        c.fullscreen=true;c.save(path);CHECK(Config::load(path).fullscreen);unlink(path.c_str());
         Clock clock;
         clock.set(900000, 880000, true, 1000, true);
         CHECK(clock.remaining(true, 3500) == 897500);

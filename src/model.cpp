@@ -44,6 +44,8 @@ Config Config::validated(const std::map<std::string, std::string> &v) {
         for (int d : {240, 300, 320, 360})
             if (i->second == std::to_string(d))
                 c.duration = d;
+    auto fs=v.find("fullscreen");
+    if(fs!=v.end() && fs->second=="true")c.fullscreen=true;
     return c;
 }
 Config Config::load(const std::string &path) {
@@ -58,6 +60,8 @@ Config Config::load(const std::string &path) {
                 g_free(s);
             }
         }
+    auto fs=g_key_file_get_string(f,"window","fullscreen",nullptr);
+    if(fs){values["fullscreen"]=fs;g_free(fs);}
     g_key_file_free(f);
     return validated(values);
 }
@@ -78,6 +82,7 @@ void Config::save(const std::string &path) const {
                                                       {"motion", motion},
                                                       {"duration", std::to_string(duration)}})
         g_key_file_set_string(f, "appearance", kv.first.c_str(), kv.second.c_str());
+    g_key_file_set_string(f,"window","fullscreen",fullscreen?"true":"false");
     gsize len = 0;
     gchar *data = g_key_file_to_data(f, &len, nullptr);
     g_key_file_free(f);

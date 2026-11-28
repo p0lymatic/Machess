@@ -8,6 +8,7 @@ struct Config {
     std::string accent = "#a7c881", light = "#d6d6bd", dark = "#7c8765", mark = "#ddd785";
     std::string pieces = "classic", board = "flat", motion = "expressive";
     int duration = 320;
+    bool fullscreen=false;
     static Config validated(const std::map<std::string, std::string> &values);
     static Config load(const std::string &path);
     void save(const std::string &path) const;
