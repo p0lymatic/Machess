@@ -18,7 +18,7 @@ class App {
     std::vector<std::string> review_sans_;
     bool reviewing_=false;
     int review_ply_=0, review_scroll_=0;
-    std::string result_seen_;
+    std::string result_seen_, displayed_status_;
     Config config_;
     std::string config_path_, message_, lobby_signature_;
     Client client_;

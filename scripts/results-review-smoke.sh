@@ -8,7 +8,11 @@ mkdir -p "$out"
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 export G_DEBUG=fatal-criticals XDG_DATA_HOME="$state/data" XDG_CONFIG_HOME="$state/config"
-for scenario in result-win result-loss result-stalemate mate-review review-restore review-tactic review-online; do
+for scenario in result-win result-loss result-stalemate result-save-error mate-review review-restore review-tactic review-online; do
+    if [ "$scenario" = result-save-error ] && [ "$(id -u)" -eq 0 ]; then
+        echo 'Permission-denial GTK fixture skipped under root; verified by unprivileged source run'
+        continue
+    fi
     if [ "$scenario" = mate-review ] || [ "$scenario" = review-restore ]; then group=mate; else group=$scenario; fi
     mkdir -p "$state/$group" "$out/$scenario"
     if [ "$scenario" = mate-review ]; then

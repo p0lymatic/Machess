@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <csignal>
 #include <unistd.h>
+#include <sys/stat.h>
 namespace machess {
 namespace {
 void color(cairo_t *cr, const std::string &hex, double alpha = 1) {
@@ -460,9 +461,9 @@ void App::draw(cairo_t *cr, int w, int h) {
     }
     rect(cr, right, by_ + size - 79, right_width, 1, "#363636");
     std::string status;
-    if(auto r=current_result()) status=r->title+" · "+r->score;
-    else if (!message_.empty())
+    if (!message_.empty())
         status = message_;
+    else if(auto r=current_result()) status=r->title+" · "+r->score;
     else if (online_) {
         status = !client_.game.live() && loaded  ? "Партия завершена"
                  : !client_.pending_move.empty() ? "Ход отправлен"
@@ -475,6 +476,7 @@ void App::draw(cairo_t *cr, int w, int h) {
                  : !b.outcome().empty() ? b.outcome()
                  : offline_->record().mode == "bot" ? (offline_->bot_turn() ? "Компьютер думает…" : "Ваш ход")
                  : (b.white() ? "Ход белых" : "Ход чёрных");
+    displayed_status_=status;
     text(cr, status, right, by_ + size - 61, 16, config_.accent, right_width);
     if (online_ && !client_.message.empty())
         text(cr, client_.message, right, by_ + size - 32, 14, "#cccccc", right_width);
@@ -606,7 +608,7 @@ void App::local_game() {
 }
 void App::flip_board() {
     if (!offline_->flip(!flipped_)) {report(offline_->error);return;}
-    animation_.finish(); flipped_ = !flipped_; selected_ = -1; update();
+    animation_.finish(); flipped_ = !flipped_; selected_ = -1; message_.clear();update();
 }
 bool App::open_online(const std::string& id, const std::string& color) {
     leave_review();review_.set_live_online(true);
@@ -1237,6 +1239,25 @@ void App::results_smoke_tick() {
             <<" reviewed="<<review_.evaluated()<<" FEN="<<offline_->board().fen()<<std::endl;
         gtk_widget_destroy(window_);
     };
+    if(offline_smoke_=="result-save-error") {
+        if(smoke_step_==0) {
+            Session s;s.moves={"f2f3","e7e5","g2g4","d8h4"};s.terminal="finished";
+            check(offline_->replace(s),"finished game saved for write-failure fixture");offline_changed();smoke_step_=1;
+        } else {
+            check(getuid()!=0,"permission-denial fixture must run unprivileged");
+            if(result_panel_)gtk_widget_destroy(result_panel_);
+            auto directory=config_path_.substr(0,config_path_.find_last_of('/'))+"/state";
+            auto moves=offline_->record().moves;bool was_flipped=flipped_;
+            check(chmod(directory.c_str(),0500)==0,"deny only isolated smoke state writes");
+            flip_board();chmod(directory.c_str(),0700);
+            check(!message_.empty() && flipped_==was_flipped,"actual save failure retains board orientation");
+            capture_board("result-save-error.png");
+            check(displayed_status_==message_,"finished-game result must not hide save errors");
+            flip_board();check(message_.empty() && flipped_!=was_flipped,"successful retry clears save error");
+            check(store_->load()->moves==moves,"failed and successful flip preserve game history");done();
+        }
+        return;
+    }
     if(offline_smoke_.rfind("result-",0)==0) {
         if(smoke_step_==0) {
             Session s;
