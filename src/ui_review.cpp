@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <iomanip>
 #include <sstream>
 #include <stdexcept>
 namespace machess {
@@ -19,11 +20,7 @@ void paragraph(cairo_t* cr,const std::string& s,double x,double y,double width,d
     pango_font_description_free(font);g_object_unref(layout);
 }
 void pack(GtkWidget* box,GtkWidget* child,bool expand=false) {gtk_box_pack_start(GTK_BOX(box),child,expand,expand,0);}
-std::string line_san(Board b,const std::vector<std::string>& pv) {
-    std::string s;int n=0;
-    for(auto& u:pv) {auto m=b.find(u);if(!m || n++==5) break;if(!s.empty())s+=" ";s+=b.san(*m);b.play(*m);}
-    return s;
-}
+
 }
 void App::draw_badge(cairo_t* cr,Quality q,double x,double y,double size) {
     cairo_save(cr);cairo_translate(cr,x,y);cairo_scale(cr,size/20,size/20);
@@ -131,6 +128,21 @@ void App::install_review_header(GtkWidget* root) {
     auto add=[&](const char* name,std::function<void()> f){auto w=action(name,f);gtk_widget_set_size_request(w,-1,34);pack(review_header_,w,true);};
     add("Начало",[this]{select_review(0);});add("Назад",[this]{select_review(review_ply_-1);});
     add("Вперёд",[this]{select_review(review_ply_+1);});add("Конец",[this]{select_review(review_.game().moves.size());});
+    add("Сводка",[this]{
+        auto d=gtk_dialog_new_with_buttons("Сводка разбора",GTK_WINDOW(window_),GTK_DIALOG_DESTROY_WITH_PARENT,
+            "Закрыть",GTK_RESPONSE_CLOSE,nullptr);
+        std::string body;
+        for(bool white:{true,false}) {
+            auto s=review_.summary(white);
+            body+=(white?"Белые":"Чёрные")+std::string(" · ")+std::to_string(s.evaluated)+"/"+std::to_string(s.total)+"\n";
+            for(int i=0;i<8;i++) if(s.categories[i]) body+=std::string(quality_name(Quality(i)))+": "+std::to_string(s.categories[i])+"\n";
+            body+="\n";
+        }
+        auto label=gtk_label_new(body.c_str());gtk_misc_set_alignment(GTK_MISC(label),0,0);
+        gtk_container_set_border_width(GTK_CONTAINER(label),18);pack(GTK_DIALOG(d)->vbox,label);
+        g_signal_connect(d,"response",G_CALLBACK(+[](GtkDialog* d,int,gpointer){gtk_widget_destroy(GTK_WIDGET(d));}),nullptr);
+        present_panel(d);
+    });
     add("Повторить",[this]{review_.open(review_.game());update();});
     add("К доске",[this]{leave_review();});pack(root,review_header_);
     gtk_widget_show_all(review_header_);gtk_widget_hide(review_header_);gtk_widget_set_no_show_all(review_header_,TRUE);
@@ -153,7 +165,7 @@ void App::show_review() {
     gtk_widget_grab_focus(canvas_);
 }
 void App::leave_review() {
-    review_.cancel();reviewing_=false;
+    review_.cancel();if(reviewing_) flipped_=offline_->record().flipped;reviewing_=false;
     if(result_panel_) gtk_widget_destroy(result_panel_);
     if(review_header_) gtk_widget_hide(review_header_);
     if(normal_header_) gtk_widget_show(normal_header_);
@@ -173,24 +185,44 @@ void App::draw_review(cairo_t* cr,int w,int) {
     std::optional<Move> last;
     if(review_ply_>0) {auto u=review_.game().moves[review_ply_-1];last=Move{square(u.substr(0,2)),square(u.substr(2,2)),u.size()==5?u[4]:char(0)};}
     Animation still;draw_board(cr,review_board_,bx_,by_,size,flipped_,still,-1,last);
-    text(cr,"РАЗБОР",16,top,13,"#aaaaaa",side);
-    text(cr,std::to_string(review_ply_)+" / "+std::to_string(review_.game().moves.size()),16,top+26,23,"#eeeeee",side);
+    // Reserve a separate strip before the rank labels; never shrink the board.
+    side=bx_-64;
     auto& evals=review_.evaluations();auto e=evals[review_ply_];
-    text(cr,"Оценка белых",16,top+73,16,"#aaaaaa",side);
-    text(cr,e?score_text(e->score):"…",16,top+99,34,config_.accent,side,true);
-    if(e) text(cr,e->depth?"Глубина "+std::to_string(e->depth):"Конечная позиция",16,top+144,14,"#aaaaaa",side);
-    if(review_ply_>0) if(auto q=review_.quality(review_ply_-1)) {
-        draw_badge(cr,*q,16,top+177,20);text(cr,quality_name(*q),43,top+176,18,"#eeeeee",side-27);
+    auto fraction=bar_white_fraction(e?std::optional<Score>(e->score):std::nullopt);
+    double barx=bx_-35,barw=10,white=fraction.value_or(.5)*size;
+    ink(cr,"#111111");cairo_rectangle(cr,barx,by_,barw,size);cairo_fill(cr);
+    ink(cr,"#f3f1e9");cairo_rectangle(cr,barx,bar_white_at_top(flipped_)?by_:by_+size-white,barw,white);cairo_fill(cr);
+    if(!fraction) {
+        // Pending is visibly distinct from a measured equality.
+        ink(cr,"#777777");cairo_rectangle(cr,barx,by_,barw,size);cairo_fill(cr);
+        text(cr,"?",barx+1,by_+size/2-10,11,"#eeeeee",barw);
     }
-    int before=std::max(0,review_ply_-1);
-    if(evals[before] && !evals[before]->pv.empty()) {
-        auto b=Board::from_fen(review_.game().start_fen);for(int i=0;i<before;i++)b.play_uci(review_.game().moves[i]);
-        text(cr,review_ply_?"Линия до хода":"Лучшая линия",16,top+213,15,"#aaaaaa",side);
-        paragraph(cr,line_san(b,evals[before]->pv),16,top+239,side,70,13,"#eeeeee");
+    ink(cr,"#777777");cairo_set_line_width(cr,1);
+    cairo_rectangle(cr,barx-.5,by_-.5,barw+1,size+1);cairo_stroke(cr);
+    if(last) if(auto q=review_.quality(review_ply_-1)) {
+        if(auto badge=review_badge(last->to,flipped_,bx_,by_,cell_,q))
+            draw_badge(cr,*q,badge->x,badge->y,badge->size);
+    }
+    text(cr,"РАЗБОР",16,top,12,"#aaaaaa",side);
+    text(cr,std::to_string(review_ply_)+" / "+std::to_string(review_.game().moves.size()),16,top+22,21,"#eeeeee",side);
+    text(cr,"Оценка белых",16,top+58,13,"#aaaaaa",side);
+    text(cr,e?score_text(e->score):"…",16,top+78,28,config_.accent,side,true);
+    if(review_ply_>0) if(auto q=review_.quality(review_ply_-1)) {
+        draw_badge(cr,*q,16,top+121,18);text(cr,quality_name(*q),40,top+120,14,"#eeeeee",side-24);
+    }
+    text(cr,"Точность",16,top+158,15,"#aaaaaa",side);
+    for(int i=0;i<2;i++) {
+        auto s=review_.summary(i==0);auto a=s.accuracy();
+        std::ostringstream value;value<<(i==0?"Белые  ":"Чёрные  ");
+        if(a) value<<std::fixed<<std::setprecision(1)<<*a<<"%";else value<<"—";
+        text(cr,value.str(),16,top+184+i*44,15,"#eeeeee",side);
+        text(cr,std::to_string(s.evaluated)+"/"+std::to_string(s.total)+
+            (s.evaluated<s.total?" · частично":s.forced?" · вын. "+std::to_string(s.forced):""),
+            16,top+205+i*44,11,"#aaaaaa",side);
     }
     auto progress=!review_.error.empty()?review_.error:review_.complete()?"Разбор завершён":
-        "Разобрано: "+std::to_string(review_.evaluated())+" / "+std::to_string(evals.size());
-    paragraph(cr,progress,16,by_+size-67,side,64,11,!review_.error.empty()?"#d97575":"#aaaaaa");
+        "Позиции: "+std::to_string(review_.evaluated())+" / "+std::to_string(evals.size());
+    paragraph(cr,progress,16,by_+size-39,side,38,10,!review_.error.empty()?"#d97575":"#aaaaaa");
     text(cr,"ХОДЫ",right,top,13,"#aaaaaa",rw);
     auto& sans=review_sans_;
     text(cr,"Stockfish",right,top+19,14,"#aaaaaa",rw);

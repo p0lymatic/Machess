@@ -633,7 +633,7 @@ void App::local_game() {
 void App::flip_board() {
     keyboard_.reset();key_feedback_.clear();
     cancel_mate();
-    if (!offline_->flip(!flipped_)) {report(offline_->error);return;}
+    if (!reviewing_ && !offline_->flip(!flipped_)) {report(offline_->error);return;}
     animation_.finish(); flipped_ = !flipped_; selected_ = -1; message_.clear();update();
 }
 bool App::open_online(const std::string& id, const std::string& color) {
@@ -1265,6 +1265,13 @@ void App::smoke_click(const std::string &coordinate) {
     gdk_event_free(e);
 }
 void App::results_smoke_tick() {
+    static std::string review_saved_bytes;
+    auto saved_bytes=[&] {
+        gchar* data=nullptr;gsize length=0;
+        auto path=config_path_.substr(0,config_path_.find_last_of('/'))+"/state/session.json";
+        if(!g_file_get_contents(path.c_str(),&data,&length,nullptr)) throw std::runtime_error("read smoke session");
+        std::string bytes(data,length);g_free(data);return bytes;
+    };
     auto check=[](bool ok,const char* what){if(!ok) throw std::runtime_error(what);};
     if(++smoke_wait_<20) return;
     smoke_wait_=0;
@@ -1360,10 +1367,14 @@ void App::results_smoke_tick() {
         check(result_panel_,"actual game opens result once");capture_board("mate-final-board.png");capture(result_panel_,"mate-win.png");
         auto button=gtk_dialog_get_widget_for_response(GTK_DIALOG(result_panel_),1);gtk_button_clicked(GTK_BUTTON(button));
         check(reviewing_ && review_.running() && !offline_->engine_active(),"native result opens separate analysis");
+        review_saved_bytes=saved_bytes();
         press(review_header_,"Начало");check(review_ply_==0 && review_board_.fen()==Board().fen(),"review start board");
         press(review_header_,"Вперёд");check(review_ply_==1 && review_board_.at(square("d4"))=='P',"native next");
         press(review_header_,"Назад");check(review_ply_==0,"native previous");smoke_step_=2;
     } else if(smoke_step_==2 && review_.evaluated()>=3) {
+        check(!review_.complete(),"partial native analysis");
+        select_review(39);check(!review_.quality(38),"pending move has no invented quality");
+        check(review_.summary(true).evaluated<review_.summary(true).total,"partial accuracy coverage");
         capture(window_,"review-partial.png");press(review_header_,"К доске");
         check(!reviewing_ && !review_.active() && offline_->record().moves.size()==39,"close cancels and preserves final game");
         check(offline_->board().outcome()=="Мат" && store_->load()->moves==offline_->record().moves,"save untouched by navigation");
@@ -1373,6 +1384,11 @@ void App::results_smoke_tick() {
         check(review_.error.empty(),review_.error.c_str());
         if(!review_.complete())return;
         check(review_.quality(38)==Quality::Mate,"real Stockfish final mate badge");
+        for(bool white:{true,false}) {
+            auto s=review_.summary(white);
+            check(s.evaluated==s.total && s.accuracy() && *s.accuracy()>=0 && *s.accuracy()<=100,"complete real player accuracy");
+            std::cout<<(white?"White":"Black")<<" accuracy="<<*s.accuracy()<<" coverage="<<s.evaluated<<"/"<<s.total<<std::endl;
+        }
         press(review_header_,"Конец");check(review_ply_==39 && review_board_.fen()==offline_->board().fen(),"native end final board");
         capture(window_,"review-mate.png");
         // Exercise actual move-list hit handling on a visible row.
@@ -1384,10 +1400,35 @@ void App::results_smoke_tick() {
         int selected=1;
         for(size_t i=0;i<review_.game().moves.size();i++) if(review_.quality(i)==Quality::Blunder){selected=i+1;break;}
         select_review(selected);capture(window_,"review-quality.png");
-        auto saved=store_->load()->moves;
-        press(review_header_,"К доске");check(store_->load()->moves==saved && !review_.active(),"review return keeps saved game");
-        capture(window_,"review-return.png");smoke_step_=4;
+        select_review(1);capture(window_,"review-white.png");
+        select_review(2);capture(window_,"review-black.png");
+        press(review_header_,"Сводка");
+        auto tops=gtk_window_list_toplevels();
+        for(auto t=tops;t;t=t->next) {
+            auto w=GTK_WIDGET(t->data);
+            if(GTK_IS_DIALOG(w) && std::string(gtk_window_get_title(GTK_WINDOW(w)))=="Сводка разбора") {
+                capture(w,"review-summary.png");gtk_dialog_response(GTK_DIALOG(w),GTK_RESPONSE_CLOSE);break;
+            }
+        }
+        g_list_free(tops);
+        flip_board();check(saved_bytes()==review_saved_bytes,"review flip keeps save bytes");smoke_step_=4;
     } else if(smoke_step_==4) {
+        check(flipped_!=offline_->record().flipped,"review display flipped independently");
+        capture(window_,"review-flipped.png");
+        gtk_window_resize(GTK_WINDOW(window_),640,400);smoke_step_=5;
+    } else if(smoke_step_==5) {
+        check(window_->allocation.width==640 && cell_<50,"native resized review");
+        capture(window_,"review-resized.png");
+        select_review(39);capture(window_,"review-resized-mate.png");
+        gtk_window_resize(GTK_WINDOW(window_),800,480);smoke_step_=6;
+    } else if(smoke_step_==6) {
+        check(cell_==50 && bx_==200,"review restores centered 400px board");
+        check(!mate_.active(monotonic_ms()) && !result_pending_ && !result_panel_,"review never replays mate explosion");
+        press(review_header_,"К доске");
+        check(saved_bytes()==review_saved_bytes && !review_.active(),"review navigation and flip preserve exact save bytes");
+        check(flipped_==offline_->record().flipped,"return restores game orientation");
+        capture(window_,"review-return.png");smoke_step_=7;
+    } else if(smoke_step_==7) {
         check(!result_panel_ && !offline_->engine_active() && review_.reaped(),"dismissed result and analysis stay stopped");
         done();
     }
