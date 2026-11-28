@@ -1,0 +1,18 @@
+{
+  "kind": "offline motion design study, not native app footage",
+  "fps": 30,
+  "duration_seconds": 6.0,
+  "pieces": [
+    9,
+    70,
+    5
+  ],
+  "source": "/home/aleph/projects/maemo-lichess/data/pieces/classic-bk.svg",
+  "files": [
+    "comparison.mp4",
+    "01-porcelain.mp4",
+    "02-pixels.mp4",
+    "03-heavy.mp4"
+  ],
+  "partition_test": "exact RGBA reconstruction PASS"
+}
