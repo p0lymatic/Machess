@@ -569,3 +569,55 @@ visible menu, and exits with an X11 button event (`gtk_test_widget_click`).
 `native/fullscreen/fullscreen-exit-menu.png` shows the reachable native control,
 not a synthetic crop/HTML render. `mate-held.png` is a full Xvfb desktop capture;
 board/animation and restored static board captures remain native 800x480.
+
+Final executed verification (all Docker runs limited to 2 CPU / 2 GiB / no swap,
+Ninja -j2; verification containers have no external network):
+
+- `scripts/input-motion-verify.sh` — exit 0: 12/12 suites, real Stockfish 15.1
+  levels 1–8 for both colors, real 40-position original-game review, baseline,
+  nine offline GTK scenarios (expected SIGKILL 137 then successful restore),
+  eight result/review GTK scenarios, six mate scenarios, keyboard and both
+  bare-Xvfb/real-WM fullscreen. Logs in `artifacts/input-motion/`.
+- Final visual follow-up `final-native.log` — exit 0 with actual Openbox state
+  and X11 pointer exit; `final-tests.log` — 12/12, exit 0. Minimum-size keyboard
+  screenshot additionally exercises 640x400; feedback uses the coordinate
+  footer so it does not overlap clocks (`resize-keyboard.log`, exit 0).
+- `scripts/container.sh env MACHESS_PACKAGE_OUTPUT=artifacts/input-package scripts/package.sh`
+  — exit 0, again 12/12 suites; `package.log`. Final desktop GTK2 amd64 package
+  `artifacts/input-package/machess_0.1.0_amd64.deb`, SHA-256
+  `1a361d81a82b223a4d06c27a2c2204ba07d340dd519e462fa3342e2dc1e89872`.
+- `scripts/verify-input-installed.sh` — exit 0: this exact .deb installed in a
+  fresh bounded container, no source tree mounted. Baseline, all prior offline
+  and result/review flows, mate/cancellation/restore/off/soft, native keyboard
+  entry/color/file-dialog focus, promotion, live-online fixture guards, review
+  navigation, and actual 800x480 fullscreen/exit all passed. Permission-denial
+  fixture explicitly skipped under root; it passed in the unprivileged source
+  run. Log `installed.log`; real window-state/GDK confirmation is printed there.
+- `sha256sum -c tests/input-preserved.sha256` — exit 0: mandarin icon, LICENSE
+  and original 38-ply save unchanged. Engine/offline/session/review/evaluation/
+  client/protocol source files also unchanged from 0488d54.
+
+An initial additional real-Stockfish probe did stop at six evaluated positions:
+«Движок не вернул точную оценку». The bounded 350ms analysis correctly retained
+partial results instead of inventing a score. Preserved log:
+`review-stockfish-first.log`. Independent recheck and the complete verification
+repeat passed with all 40 positions; installed-package review also passed.
+No engine limits, score validation or review implementation were weakened.
+This existing short-budget analysis can require «Повторить»; it is not a claim
+of guaranteed deep engine evaluation.
+
+Final installed native artifacts:
+`installed/input/keyboard/keyboard-typed.png`, `keyboard-cursor.png`,
+`keyboard-flipped.png`, `keyboard-resized.png`, `keyboard-review.png`;
+`installed/input/fullscreen/fullscreen-wm.png`, `fullscreen-exit-menu.png`;
+`installed/input/motion-expressive/frame-*.png`, `mate-held.png`, `mate-board.png`.
+`porcelain-native.mp4` samples actual installed-window frames at 8fps, then
+shows the real held-result screen (root cropped to its 800x480 app region)
+and the static board after dismissal. No interpolated artwork or HTML footage;
+this is a discrete visual preview, not a device performance benchmark.
+
+Still unverified: real ARM/Hildon build and Maemo Leste/N900 behavior/performance,
+authenticated Lichess play/terminal stream with user credentials, real Maia/lc0.
+Fullscreen verified on desktop GTK2/Xvfb/Openbox only. No PGN, undo, sounds or
+other speculative features added. No host package/service/auth changes, no push.
+Pre-existing user changes to CODEX_RESULT.md were left untouched.
