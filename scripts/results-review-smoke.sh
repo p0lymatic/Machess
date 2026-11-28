@@ -24,3 +24,13 @@ for scenario in result-win result-loss result-stalemate result-save-error mate-r
         "--smoke-state-dir=$state/$group" "--screenshot-dir=$out/$scenario"
     cp "$state/$group/state/session.json" "$out/$scenario/session.json"
 done
+
+if [ "${MACHESS_REVIEW_WM:-0}" = 1 ]; then
+    mkdir -p "$state/fullscreen/state" "$out/review-fullscreen"
+    chmod 700 "$state/fullscreen/state"
+    cp "$state/mate/state/session.json" "$state/fullscreen/state/session.json"
+    chmod 600 "$state/fullscreen/state/session.json"
+    MACHESS_WM_LOG="$out/review-fullscreen/wm.log" "${MACHESS_WM_RUNNER:-scripts/xvfb-wm.sh}" "$app" \
+        --offline-smoke=review-fullscreen "--smoke-state-dir=$state/fullscreen" \
+        "--screenshot-dir=$out/review-fullscreen"
+fi

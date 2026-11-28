@@ -1290,6 +1290,26 @@ void App::results_smoke_tick() {
             <<" reviewed="<<review_.evaluated()<<" FEN="<<offline_->board().fen()<<std::endl;
         gtk_widget_destroy(window_);
     };
+    if(offline_smoke_=="review-fullscreen") {
+        if(smoke_step_==0) {
+            check(offline_->record().moves.size()==39 && current_result()->mate,"completed mate fullscreen fixture");
+            review_saved_bytes=saved_bytes();show_review();request_fullscreen(true);smoke_step_=1;
+        } else if(smoke_step_==1) {
+            check(review_.error.empty(),review_.error.c_str());
+            if(!fullscreen_.actual || !review_.complete())return;
+            check((gdk_window_get_state(window_->window)&GDK_WINDOW_STATE_FULLSCREEN) && cell_==50 && bx_==200,
+                  "WM-confirmed review fullscreen centered board");
+            select_review(39);capture(window_,"review-fullscreen-mate.png");
+            flip_board();select_review(2);capture(window_,"review-fullscreen-flipped.png");
+            check(saved_bytes()==review_saved_bytes && !result_panel_ && !result_pending_,"fullscreen review save and result lifecycle");
+            request_fullscreen(false);smoke_step_=2;
+        } else {
+            if(fullscreen_.actual)return;
+            leave_review();check(saved_bytes()==review_saved_bytes && !review_.active(),"fullscreen review exit preserves save");
+            done();
+        }
+        return;
+    }
     if(offline_smoke_=="result-save-error") {
         if(smoke_step_==0) {
             Session s;s.moves={"f2f3","e7e5","g2g4","d8h4"};s.terminal="finished";
@@ -1373,6 +1393,9 @@ void App::results_smoke_tick() {
         press(review_header_,"Назад");check(review_ply_==0,"native previous");smoke_step_=2;
     } else if(smoke_step_==2 && review_.evaluated()>=3) {
         check(!review_.complete(),"partial native analysis");
+        select_review(20);
+        check(!review_.evaluations()[20] && !review_.quality(19),"unknown selected position and move");
+        capture(window_,"review-pending-position.png");
         select_review(39);check(!review_.quality(38),"pending move has no invented quality");
         check(review_.summary(true).evaluated<review_.summary(true).total,"partial accuracy coverage");
         capture(window_,"review-partial.png");press(review_header_,"К доске");
