@@ -139,7 +139,7 @@ void App::install_review_header(GtkWidget* root) {
             body+="\n";
         }
         auto label=gtk_label_new(body.c_str());gtk_misc_set_alignment(GTK_MISC(label),0,0);
-        gtk_container_set_border_width(GTK_CONTAINER(label),18);pack(GTK_DIALOG(d)->vbox,label);
+        gtk_misc_set_padding(GTK_MISC(label),18,12);pack(GTK_DIALOG(d)->vbox,label);
         g_signal_connect(d,"response",G_CALLBACK(+[](GtkDialog* d,int,gpointer){gtk_widget_destroy(GTK_WIDGET(d));}),nullptr);
         present_panel(d);
     });

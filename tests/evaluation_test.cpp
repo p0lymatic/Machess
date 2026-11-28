@@ -1,11 +1,17 @@
 #include "evaluation.hpp"
 #include <iostream>
+#include <cmath>
 #include <stdexcept>
 using namespace machess;
 #define CHECK(x) do {if(!(x))throw std::runtime_error(#x);}while(0)
 int main() {
  try {
   CHECK(expectation(Score{},true)==.5);
+  CHECK(std::abs(expectation({false,300,false},true)-1./(1.+std::exp(-1.)))<1e-12);
+  CHECK(std::abs(move_accuracy(Score{},Score{false,-300,false},true)-
+        100*(1.-(.5-1./(1.+std::exp(1.)))))<1e-10);
+  CHECK(move_accuracy(Score{},Score{false,-300,false},true)==
+        move_accuracy(Score{},Score{false,300,false},false));
   CHECK(expectation({false,100000,false},true)>.999);
   CHECK(expectation({false,-100000,false},true)<.001);
   CHECK(expectation({true,0,true},true)==1 && expectation({true,0,false},true)==0);
@@ -58,6 +64,8 @@ int main() {
   auto exact=*terminal_evaluation(mate);CHECK(exact.score.mate && exact.score.white_wins && exact.score.value==0);
   CHECK(score_text(exact.score)=="#0");
   CHECK(terminal_evaluation(Board::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"))->score.value==0);
+  auto draw=*terminal_evaluation(Board::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"));
+  CHECK(expectation(draw.score,true)==.5 && move_accuracy(Score{},draw.score,false)==100);
   CHECK(!terminal_evaluation(Board()));
   std::cout<<"evaluation: exact UCI info, white normalization, signed mates, quality loss and terminal scores OK\n";
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
