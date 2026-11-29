@@ -14,6 +14,7 @@ void App::show_updates() {
     gtk_box_set_spacing(GTK_BOX(box),10);
     auto version=gtk_label_new((std::string("Machess ")+MACHESS_VERSION+" · "+MACHESS_PLATFORM+" / "+MACHESS_ARCH).c_str());
     gtk_box_pack_start(GTK_BOX(box),version,FALSE,FALSE,0);
+    if(smoke_) gtk_box_pack_start(GTK_BOX(box),gtk_label_new("Локальная HTTP-проверка"),FALSE,FALSE,0);
     updates_status_=gtk_label_new("");
     gtk_label_set_line_wrap(GTK_LABEL(updates_status_),TRUE);
     gtk_label_set_selectable(GTK_LABEL(updates_status_),TRUE);
@@ -90,7 +91,12 @@ void App::updates_smoke_tick() {
         gtk_button_clicked(GTK_BUTTON(updates_check_));updater_->cancel();smoke_step_=4;
     }else if(smoke_step_==4&&!updater_->busy()){
         check(bytes()==save,"updates preserve byte-identical durable game");
-        gtk_widget_destroy(updates_);capture(window_,"updates-return-game.png");
+        gtk_widget_destroy(updates_);
+        gtk_widget_queue_draw(window_);gtk_widget_queue_draw(canvas_);
+        smoke_step_=5;
+    }else if(smoke_step_==5){
+        check(!modal_open()&&bytes()==save,"closed updates return to unchanged game");
+        capture(window_,"updates-return-game.png");
         std::cout<<"native "<<offline_smoke_<<" fixture OK; game bytes unchanged; no real installer invoked\n";
         gtk_main_quit();
     }
