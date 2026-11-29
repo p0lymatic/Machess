@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "version.hpp"
 #include <gdk/gdkkeysyms.h>
 #include <librsvg/rsvg.h>
 #ifdef HAVE_HILDON
@@ -85,6 +86,18 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         auto xdg = g_getenv("XDG_STATE_HOME");
         state = (xdg && *xdg ? std::string(xdg) : std::string(g_get_home_dir()) + "/.local/state") + "/machess";
     }
+    updates_smoke_session_=state+"/session.json";
+    try {
+        std::string fixture;
+        if(smoke_ && offline_smoke_.rfind("updates",0)==0) {
+            const char* endpoint=g_getenv("MACHESS_UPDATES_FIXTURE");
+            if(!endpoint) throw std::runtime_error("Нужен локальный fixture обновлений");
+            fixture=endpoint;
+            if(offline_smoke_=="updates-none") fixture+="/none";
+        }
+        updater_=std::make_unique<Updater>(state+"/updates",MACHESS_PLATFORM,MACHESS_ARCH,fixture);
+        if(!smoke_) updater_->startup(g_get_real_time()/G_USEC_PER_SEC);
+    } catch(const std::exception& e) {updater_error_=e.what();}
     store_ = std::make_unique<SessionStore>(state);
     offline_ = std::make_unique<Offline>(*store_);
     flipped_ = offline_->record().flipped;
@@ -161,6 +174,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
              {"С компьютером", [this] { bot_dialog(); }},
              {"Lichess", [this] { show_lobby(); }},
              {"Оформление", [this] { show_appearance(); }},
+             {"Обновления", [this] { show_updates(); }},
              {"Перевернуть",
               [this] {
                   flip_board();
@@ -778,6 +792,7 @@ void App::show_menu(GtkWidget *anchor) {
     add("С компьютером", [this] { bot_dialog(); });
     add("Lichess", [this] { show_lobby(); });
     add("Оформление", [this] { show_appearance(); });
+    add("Обновления", [this] { show_updates(); });
     add("Перевернуть доску", [this] {
         flip_board();
     });
@@ -1192,6 +1207,7 @@ gboolean App::tick(gpointer p) {
     auto a = static_cast<App *>(p);
     try {
         a->client_.tick();
+        a->updates_tick();
         a->sync_result();
         auto reviewed=a->review_.evaluated();bool was_reviewing=a->review_.running();
         a->review_.tick();
@@ -1216,7 +1232,8 @@ gboolean App::tick(gpointer p) {
             a->preview_animation_.finish();
             gtk_widget_queue_draw(a->preview_);
         }
-        if(a->offline_smoke_.rfind("keyboard",0)==0 || a->offline_smoke_.rfind("fullscreen",0)==0) a->input_smoke_tick();
+        if(a->offline_smoke_.rfind("updates",0)==0) a->updates_smoke_tick();
+        else if(a->offline_smoke_.rfind("keyboard",0)==0 || a->offline_smoke_.rfind("fullscreen",0)==0) a->input_smoke_tick();
         else if(a->offline_smoke_.rfind("motion-",0)==0 || a->offline_smoke_.rfind("burst-",0)==0) a->motion_smoke_tick();
         else if(a->offline_smoke_.rfind("result-",0)==0 || a->offline_smoke_=="mate-review" || a->offline_smoke_.rfind("review-",0)==0) a->results_smoke_tick();
         else if (!a->offline_smoke_.empty()) a->offline_smoke_tick();

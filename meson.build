@@ -80,9 +80,17 @@ ui_args = ['-DMACHESS_DATA_DIR="' + get_option('prefix') / get_option('datadir')
 if hildon.found()
   ui_args += '-DHAVE_HILDON=1'
 endif
-machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cpp', 'src/ui_motion.cpp', 'src/ui_input.cpp', 'src/ui_burst_smoke.cpp'],
-  include_directories: inc, link_with: [review, results, offline, engine, evaluation, session, client, http, protocol, model, core],
-  dependencies: [gtk, cairo, rsvg, glib, json, curl, hildon], cpp_args: ui_args, install: true)
+threads = dependency('threads')
+gio = dependency('gio-2.0')
+updater = static_library('machess-updater', 'src/updater.cpp', include_directories: inc, dependencies: [glib, gio, json, curl, threads])
+if get_option('tests')
+  updater_test = executable('updater-test', 'tests/updater_test.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
+  test('updater HTTP and security fixtures', find_program('python3'), args: [files('tests/updates_fixture.py'), updater_test], timeout: 60)
+endif
+
+machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cpp', 'src/ui_motion.cpp', 'src/ui_input.cpp', 'src/ui_burst_smoke.cpp', 'src/ui_updates.cpp'],
+  include_directories: inc, link_with: [updater, review, results, offline, engine, evaluation, session, client, http, protocol, model, core],
+  dependencies: [gtk, cairo, rsvg, glib, gio, json, curl, threads, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
 install_data('data/machess.desktop', install_dir: get_option('datadir') / 'applications')
@@ -93,13 +101,5 @@ endif
 
 if get_option('tests')
   test('release contract', find_program('python3'), args: files('tests/release_contract_test.py'))
-endif
-
-threads = dependency('threads')
-gio = dependency('gio-2.0')
-updater = static_library('machess-updater', 'src/updater.cpp', include_directories: inc, dependencies: [glib, gio, json, curl, threads])
-if get_option('tests')
-  updater_test = executable('updater-test', 'tests/updater_test.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
-  test('updater HTTP and security fixtures', find_program('python3'), args: [files('tests/updates_fixture.py'), updater_test], timeout: 60)
 endif
 

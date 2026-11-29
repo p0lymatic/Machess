@@ -1,5 +1,6 @@
 #pragma once
 #include "client.hpp"
+#include "updater.hpp"
 #include "offline.hpp"
 #include "review.hpp"
 #include "result.hpp"
@@ -14,6 +15,14 @@ class App {
               *appearance_ = nullptr, *preview_ = nullptr, *lobby_ = nullptr, *lobby_box_ = nullptr,
               *lobby_status_ = nullptr;
     GtkWidget *result_panel_=nullptr, *review_header_=nullptr, *normal_header_=nullptr;
+    std::unique_ptr<Updater> updater_;
+    std::string updater_error_, updates_smoke_session_;
+    GtkWidget *updates_=nullptr, *updates_status_=nullptr, *updates_progress_=nullptr,
+              *updates_check_=nullptr, *updates_download_=nullptr, *updates_install_=nullptr,
+              *updates_cancel_=nullptr;
+    void show_updates();
+    void updates_tick();
+    void updates_smoke_tick();
     Review review_;
     Board review_board_;
     std::vector<std::string> review_sans_;
