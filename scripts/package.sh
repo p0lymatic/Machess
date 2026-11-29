@@ -10,8 +10,12 @@ mkdir -p "$stage/DEBIAN"
 arch=$(dpkg --print-architecture)
 out=${MACHESS_PACKAGE_OUTPUT:-artifacts}
 mkdir -p "$out"
+version=$(python3 scripts/release_contract.py version)
+platform=desktop
 hildon_dep=''
-if ldd build/machess | grep -q libhildon; then hildon_dep=', libhildon1'; fi
-sed -e "s/@ARCH@/$arch/g" -e "s/@HILDON@/$hildon_dep/g" packaging/control.in > "$stage/DEBIAN/control"
-dpkg-deb --root-owner-group --build "$stage" "$out/machess_0.1.0_$arch.deb"
-dpkg-deb --info "$out/machess_0.1.0_$arch.deb"
+if ldd build/machess | grep -q libhildon; then hildon_dep=', libhildon1'; platform=leste; fi
+sed -e "s/@VERSION@/$version/g" -e "s/@PLATFORM@/$platform/g" -e "s/@ARCH@/$arch/g" -e "s/@HILDON@/$hildon_dep/g" packaging/control.in > "$stage/DEBIAN/control"
+dpkg-deb --root-owner-group --build "$stage" "$out/machess_${version}_${platform}_${arch}.deb"
+dpkg-deb --info "$out/machess_${version}_${platform}_${arch}.deb"
+
+python3 scripts/release_contract.py manifest "$out/machess_${version}_${platform}_${arch}.deb" > "$out/machess-update.json"

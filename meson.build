@@ -1,5 +1,9 @@
-project('machess', 'cpp', version: '0.1.0', default_options: ['cpp_std=c++17', 'warning_level=2'])
-inc = include_directories('src')
+project('machess', 'cpp', version: run_command('cat', 'VERSION', check: true).stdout().strip(), default_options: ['cpp_std=c++17', 'warning_level=2'])
+inc = include_directories('src', '.')
+version_config = configuration_data()
+version_config.set_quoted('MACHESS_VERSION', meson.project_version())
+version_config.set_quoted('MACHESS_ARCH', run_command('dpkg-architecture', '-qDEB_HOST_ARCH', check: true).stdout().strip())
+
 core = static_library('machess-core', 'src/chess.cpp', include_directories: inc)
 if get_option('tests')
   chess_test = executable('chess-test', 'tests/chess_test.cpp', link_with: core, include_directories: inc)
@@ -70,6 +74,8 @@ gtk = dependency('gtk+-2.0')
 cairo = dependency('cairo')
 rsvg = dependency('librsvg-2.0')
 hildon = dependency('hildon-1', required: get_option('hildon'))
+version_config.set_quoted('MACHESS_PLATFORM', hildon.found() ? 'leste' : 'desktop')
+configure_file(output: 'version.hpp', configuration: version_config)
 ui_args = ['-DMACHESS_DATA_DIR="' + get_option('prefix') / get_option('datadir') / 'machess' + '"', '-DMACHESS_SOURCE_DATA_DIR="' + meson.project_source_root() / 'data' + '"']
 if hildon.found()
   ui_args += '-DHAVE_HILDON=1'
@@ -83,4 +89,8 @@ install_data('data/machess.desktop', install_dir: get_option('datadir') / 'appli
 install_data('data/machess.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 if get_option('tests')
   executable('online-probe', 'tests/online_probe.cpp', link_with: [http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
+endif
+
+if get_option('tests')
+  test('release contract', find_program('python3'), args: files('tests/release_contract_test.py'))
 endif

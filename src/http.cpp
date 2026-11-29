@@ -1,4 +1,5 @@
 #include "http.hpp"
+#include "version.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -89,7 +90,7 @@ void Http::activate(Task &t) {
         throw std::runtime_error("Не удалось создать запрос");
     auto e = t.easy;
     curl_easy_setopt(e, CURLOPT_URL, (base_ + t.request.path).c_str());
-    curl_easy_setopt(e, CURLOPT_USERAGENT, "Machess/0.1 (https://github.com/p0lymatic/Machess)");
+    curl_easy_setopt(e, CURLOPT_USERAGENT, "Machess/" MACHESS_VERSION " (https://github.com/p0lymatic/Machess)");
     curl_easy_setopt(e, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(e, CURLOPT_SSL_VERIFYHOST, 2L);
 #if LIBCURL_VERSION_NUM >= 0x075500
