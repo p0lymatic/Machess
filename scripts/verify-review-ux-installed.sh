@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-package=artifacts/review-ux-package/machess_0.1.0_amd64.deb
+version=$(python3 scripts/release_contract.py version)
+package=artifacts/review-ux-package/machess_${version}_desktop_amd64.deb
 out=artifacts/review-ux/installed
 mkdir -p "$out"
 exec docker run --rm --network=none --cpus=2 --memory=2g --memory-swap=2g --pids-limit=256 \

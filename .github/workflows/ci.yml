@@ -1,0 +1,105 @@
+name: Machess validation and draft packages
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: 'Assemble a draft for the selected existing version tag'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: machess-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: desktop
+            arch: amd64
+            docker_platform: linux/amd64
+          - target: leste
+            arch: amd64
+            docker_platform: linux/amd64
+          - target: leste
+            arch: armhf
+            docker_platform: linux/arm/v7
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v4.4.0
+        if: matrix.arch == 'armhf'
+        with:
+          platforms: arm
+          cache-image: false
+      - name: Build matching signed environment, test, package and exercise GTK
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          DOCKER_PLATFORM: ${{ matrix.docker_platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/updates-ci
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          docker build --platform "$DOCKER_PLATFORM" --cpu-period=100000 --cpu-quota=200000 --memory=2g --memory-swap=2g \
+            --build-arg "MACHESS_PLATFORM=$TARGET" -f scripts/Dockerfile.ci -t machess-ci . \
+            2>&1 | tee artifacts/updates-ci/environment.log
+          docker run --rm --platform "$DOCKER_PLATFORM" --cpus=2 --memory=2g --memory-swap=2g --pids-limit=512 \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e SOURCE_DATE_EPOCH -e MACHESS_TEST_TIMEOUT_MULTIPLIER=4 \
+            -v "$PWD:/work" -w /work machess-ci scripts/ci-build.sh "$TARGET" "$ARCH" \
+            2>&1 | tee artifacts/updates-ci/build-test-package.log
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: logs-${{ matrix.target }}-${{ matrix.arch }}
+          path: |
+            artifacts/updates-ci/*.log
+            artifacts/updates-ci/native/
+            artifacts/updates-ci/extracted/
+            artifacts/updates-ci/game/
+            artifacts/updates-ci/offline/
+            artifacts/updates-ci/input/
+            build/meson-logs/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: packages-${{ matrix.target }}-${{ matrix.arch }}
+          path: artifacts/updates-ci/packages/*.deb
+          if-no-files-found: error
+          retention-days: 14
+  draft:
+    needs: [build]
+    if: >-
+      github.repository == 'p0lymatic/Machess' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.draft_release && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate tag, gather all tested packages, create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: p0lymatic/Machess
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          python3 scripts/release_contract.py tag "$RELEASE_TAG"
+          gh run download "$GITHUB_RUN_ID" --pattern 'packages-*' --dir artifacts/release
+          python3 scripts/draft_release.py artifacts/release "$RELEASE_TAG" --create-draft

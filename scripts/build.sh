@@ -8,4 +8,4 @@ else
     meson setup --reconfigure build --prefix=/usr "${@}"
 fi
 ninja -C build -j2
-meson test -C build --print-errorlogs --num-processes 2
+meson test -C build --print-errorlogs --num-processes 2 --timeout-multiplier "${MACHESS_TEST_TIMEOUT_MULTIPLIER:-1}"

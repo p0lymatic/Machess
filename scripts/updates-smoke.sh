@@ -3,6 +3,11 @@ set -eu
 app=${MACHESS_BINARY:-build/machess}
 out=${MACHESS_UPDATES_ARTIFACTS:-artifacts/updates-ci/native}
 mkdir -p "$out"
+metadata=$("$app" --version)
+# Version output is a fixed four-field local contract, never server-provided text.
+set -- $metadata
+test "$#" -eq 4 && test "$1" = Machess
+export MACHESS_FIXTURE_PLATFORM=$3 MACHESS_FIXTURE_ARCH=$4
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 export G_DEBUG=fatal-criticals

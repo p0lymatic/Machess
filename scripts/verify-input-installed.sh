@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+version=$(python3 scripts/release_contract.py version)
 scripts/ensure-input-image.sh
-package=${MACHESS_PACKAGE:-artifacts/input-package/machess_0.1.0_amd64.deb}
+package=${MACHESS_PACKAGE:-artifacts/input-package/machess_${version}_desktop_amd64.deb}
 fixture=${MACHESS_MATE_FIXTURE:-artifacts/mate-probe/interactive/state/machess/session.json}
 out=${MACHESS_INSTALLED_ARTIFACTS:-artifacts/input-motion/installed}
 test -f "$package"

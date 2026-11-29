@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+version=$(python3 scripts/release_contract.py version)
 scripts/ensure-input-image.sh
-package=${MACHESS_PACKAGE:-artifacts/burst-package/machess_0.1.0_amd64.deb}
+package=${MACHESS_PACKAGE:-artifacts/burst-package/machess_${version}_desktop_amd64.deb}
 out=${MACHESS_BURST_INSTALLED_ARTIFACTS:-artifacts/burst-motion/installed}
 test -f "$package"
 mkdir -p "$out"

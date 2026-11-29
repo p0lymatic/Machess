@@ -1,0 +1,20 @@
+FROM debian:bookworm-slim
+ARG MACHESS_PLATFORM=desktop
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && rm -rf /var/lib/apt/lists/*
+# Separate signed Leste archive, with a pinned primary signing-key identity.
+RUN if [ "$MACHESS_PLATFORM" = leste ]; then \
+      curl --fail --show-error --silent --proto '=https' --tlsv1.2 --max-time 30 \
+        https://maedevu.maemo.org/testing-key.asc -o /tmp/leste.asc && \
+      test "$(gpg --show-keys --with-colons /tmp/leste.asc | awk -F: '$1=="fpr" {print $10; exit}')" = 4AA81E3E026EFE82E47D6901545FEC4E0927F6FD && \
+      gpg --batch --dearmor -o /usr/share/keyrings/maemo-leste.gpg /tmp/leste.asc && \
+      echo 'deb [signed-by=/usr/share/keyrings/maemo-leste.gpg] https://maedevu.maemo.org/leste daedalus main' > /etc/apt/sources.list.d/leste.list && \
+      rm /tmp/leste.asc; \
+    else test "$MACHESS_PLATFORM" = desktop; fi
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    g++ meson ninja-build pkg-config dpkg-dev binutils python3 python3-yaml \
+    libgtk2.0-dev libcairo2-dev libcurl4-openssl-dev libjson-glib-dev librsvg2-dev \
+    xvfb xauth fonts-dejavu-core openbox x11-utils stockfish \
+    && if [ "$MACHESS_PLATFORM" = leste ]; then apt-get install -y --no-install-recommends libhildon1-dev; fi \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
