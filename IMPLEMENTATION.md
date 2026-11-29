@@ -780,3 +780,43 @@ Native GTK header не дублирует системную панель refere
 2 CPU / 2 GiB, без swap, Ninja -j2. Не проверены ARM/Hildon/Leste/N900,
 производительность устройства и authenticated Lichess. Online fairness проверена
 только локальными fixtures; реальные аккаунт/токен/онлайн-партия не использовались.
+
+## GitHub updater and CI (0.2.0)
+
+Implemented isolated asynchronous GitHub Releases checks, persisted startup
+cooldown/preference, native GTK/Hildon updates action, exact platform/ABI manifest
+selection, private verified package cache, cancellable download and bounded Debian
+metadata validation. Explicit GIO Debian MIME-handler dispatch replaces any need
+for an app-owned privileged installer. No Lichess HTTP/auth state is shared.
+Native fixture smoke checks byte-identical durable game state after updates.
+
+`VERSION` feeds Meson/binary, Debian metadata and package/release contracts. Hosted
+CI defines desktop and required-Hildon Leste amd64/armhf builds, native fixture
+smokes, package/ELF validation, artifact logs and a complete-matrix DRAFT-only
+release gate. See RELEASES.md for exact commands, trust boundaries and limitations.
+
+Local evidence is under `artifacts/updates-ci/`. Desktop GTK2 fallback verification
+is not Hildon/device verification. No ARM images were built locally, no Actions run
+was started and no repository publication/tag/release occurred. Parent must push,
+inspect the actual hosted run (including archive signature/key validity and armhf
+emulation timing), test a real Leste device/package handler, and separately approve
+publishing a reviewed draft. Authenticated Lichess and live release download/install
+remain unverified; deterministic successful updates use inert localhost fixtures.
+
+Executed local results: all 14 Meson suites pass, including the prior 12 suites;
+4 supplemental CI/real-deb assembly tests pass. A fresh `git archive` build also
+passes 14/14 plus both native updater fixtures. Source-free desktop installation
+in a fresh network-isolated existing build container passes both updater fixtures;
+no real package handler is called. Native game/offline/input/motion/fullscreen
+regressions pass (the intentional crash exits 137 and is then resumed). Compiler
+ABI mismatch configuration is explicitly rejected with exit 1. Actual public
+GitHub updater observation returns «Пока нет релизов» without credentials.
+
+Final evidence: `artifacts/updates-ci/13-return-repaint.log`,
+`14-final-installed.log`, `08-clean-checkout.log`, `04-ci-green.log`,
+`09-abi-summary.log`, `10-final-package.log`, native PNGs under `native/` and
+`installed/`. The delivered desktop package is
+`packages/machess_0.2.0_desktop_amd64.deb`; its final-byte digest and size are in
+`packages/machess-update.json`. The plain GTK desktop screenshot retains the
+centered 400px board at 800x480 and native theme controls; it is not a Hildon/device
+screenshot. Fixture windows visibly say «Локальная HTTP-проверка».
