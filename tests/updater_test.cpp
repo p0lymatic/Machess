@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <iostream>
 #include <fstream>
+#include <dirent.h>
 #include <stdexcept>
 using namespace machess;
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(#x); } while(0)
@@ -26,7 +27,7 @@ int main(int argc,char**argv) {
     auto before=bytes();
     auto wait=[](Updater& u){auto end=g_get_monotonic_time()+15000000;while(u.busy()&&g_get_monotonic_time()<end){u.tick();g_usleep(1000);}CHECK(!u.busy());};
     Updater u(dir+"/updates","desktop","amd64",base);
-    CHECK(u.automatic());u.set_automatic(false);CHECK(!Updater(dir+"/updates","desktop","amd64",base).automatic());u.set_automatic(true);
+    CHECK(u.automatic());u.set_automatic(false);CHECK(!u.startup(100000));CHECK(!Updater(dir+"/updates","desktop","amd64",base).automatic());u.set_automatic(true);
     CHECK(u.startup(100000));CHECK(!u.startup(100001));wait(u);CHECK(u.state()==UpdateState::Available);CHECK(u.offer().version=="0.3.0");
     CHECK(!Updater(dir+"/updates","desktop","amd64",base).startup(100002));
     u.download();wait(u);CHECK(u.state()==UpdateState::Ready);
@@ -44,8 +45,17 @@ int main(int argc,char**argv) {
         else if(s=="wrongarch") CHECK(x.state()==UpdateState::Unsupported);
         else if(s=="badhash"||s=="badlength"||s=="badmetadata"||s=="redirect") {CHECK(x.state()==UpdateState::Available);x.download();wait(x);CHECK(x.state()==UpdateState::Error);CHECK(x.package_path().empty());}
         else CHECK(x.state()==UpdateState::Error);
+        if(s=="rate"){x.check();CHECK(!x.busy());CHECK(x.state()==UpdateState::Error);}
         CHECK(bytes()==before);
     }
+    Updater partial(dir+"/partial","desktop","amd64",base+"/partial");partial.check();wait(partial);partial.download();
+    auto deadline=g_get_monotonic_time()+3000000;
+    while(partial.progress()==0&&g_get_monotonic_time()<deadline){partial.tick();g_usleep(1000);}
+    CHECK(partial.progress()>0);partial.cancel();wait(partial);CHECK(partial.package_path().empty());
+    auto entries=g_dir_open((dir+"/partial").c_str(),0,nullptr);CHECK(entries);while(auto name=g_dir_read_name(entries))CHECK(std::string(name).find(".part")==std::string::npos&&std::string(name).find(".deb")==std::string::npos);g_dir_close(entries);
+    Updater tamper(dir+"/tamper","desktop","amd64",base);tamper.check();wait(tamper);tamper.download();wait(tamper);CHECK(tamper.state()==UpdateState::Ready);
+    CHECK(unlink(tamper.package_path().c_str())==0);CHECK(symlink((dir+"/game.json").c_str(),tamper.package_path().c_str())==0);
+    bool unsafe_dispatch=false;CHECK(!tamper.install([&](const std::string&){unsafe_dispatch=true;return true;}));CHECK(!unsafe_dispatch);CHECK(bytes()==before);
     Updater arm(dir+"/arm","leste","armhf",base);arm.check();wait(arm);CHECK(arm.state()==UpdateState::Unsupported);
     Updater abi(dir+"/abi","leste","armel",base);abi.check();CHECK(abi.state()==UpdateState::Unsupported);
     u.check();wait(u);u.download();u.cancel();wait(u);CHECK(u.state()==UpdateState::Cancelled);CHECK(bytes()==before);
@@ -53,6 +63,10 @@ int main(int argc,char**argv) {
     Updater slow(dir+"/slow","desktop","amd64",base+"/slow");slow.check();slow.cancel();slow.check();slow.cancel();wait(slow);CHECK(slow.state()==UpdateState::Cancelled);
     CHECK(symlink((dir+"/updates").c_str(),(dir+"/link").c_str())==0);
     rejects([&]{Updater unsafe(dir+"/link","desktop","amd64",base);});
+    CHECK(mkdir((dir+"/writable").c_str(),0777)==0);CHECK(chmod((dir+"/writable").c_str(),0777)==0);
+    rejects([&]{Updater unsafe(dir+"/writable/child","desktop","amd64",base);});
+    CHECK(mkdir((dir+"/permissions").c_str(),0755)==0);CHECK(chmod((dir+"/permissions").c_str(),0755)==0);
+    rejects([&]{Updater unsafe(dir+"/permissions","desktop","amd64",base);});
     std::cout<<"updater version/URL/target/HTTP/digest/cache/cancel/installer/save fixtures OK\n";
     return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

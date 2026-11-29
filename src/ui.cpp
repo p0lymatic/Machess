@@ -86,6 +86,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         auto xdg = g_getenv("XDG_STATE_HOME");
         state = (xdg && *xdg ? std::string(xdg) : std::string(g_get_home_dir()) + "/.local/state") + "/machess";
     }
+    store_ = std::make_unique<SessionStore>(state);
     updates_smoke_session_=state+"/session.json";
     try {
         std::string fixture;
@@ -98,7 +99,6 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         updater_=std::make_unique<Updater>(state+"/updates",MACHESS_PLATFORM,MACHESS_ARCH,fixture);
         if(!smoke_) updater_->startup(g_get_real_time()/G_USEC_PER_SEC);
     } catch(const std::exception& e) {updater_error_=e.what();}
-    store_ = std::make_unique<SessionStore>(state);
     offline_ = std::make_unique<Offline>(*store_);
     flipped_ = offline_->record().flipped;
     online_ = offline_->record().mode == "online";

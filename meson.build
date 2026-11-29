@@ -2,7 +2,18 @@ project('machess', 'cpp', version: run_command('cat', 'VERSION', check: true).st
 inc = include_directories('src', '.')
 version_config = configuration_data()
 version_config.set_quoted('MACHESS_VERSION', meson.project_version())
-version_config.set_quoted('MACHESS_ARCH', run_command('dpkg-architecture', '-qDEB_HOST_ARCH', check: true).stdout().strip())
+package_arch = run_command('dpkg-architecture', '-qDEB_HOST_ARCH', check: true).stdout().strip()
+cpp = meson.get_compiler('cpp')
+if package_arch == 'amd64'
+  if not cpp.compiles('#if !defined(__x86_64__) || __SIZEOF_POINTER__ != 8\n#error ABI mismatch\n#endif\nint main() {}', name: 'Debian amd64 ABI')
+    error('Debian architecture disagrees with compiler ABI')
+  endif
+elif package_arch == 'armhf'
+  if not cpp.compiles('#if !defined(__arm__) || !defined(__ARM_PCS_VFP)\n#error ABI mismatch\n#endif\nint main() {}', name: 'Debian ARM hard-float ABI')
+    error('Debian architecture disagrees with compiler ABI')
+  endif
+endif
+version_config.set_quoted('MACHESS_ARCH', package_arch)
 
 core = static_library('machess-core', 'src/chess.cpp', include_directories: inc)
 if get_option('tests')
@@ -84,6 +95,7 @@ threads = dependency('threads')
 gio = dependency('gio-2.0')
 updater = static_library('machess-updater', 'src/updater.cpp', include_directories: inc, dependencies: [glib, gio, json, curl, threads])
 if get_option('tests')
+  executable('updater-probe', 'tests/updater_probe.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
   updater_test = executable('updater-test', 'tests/updater_test.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
   test('updater HTTP and security fixtures', find_program('python3'), args: [files('tests/updates_fixture.py'), updater_test], timeout: 60)
 endif

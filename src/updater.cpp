@@ -46,16 +46,33 @@ bool boolean(JsonObject* o,const char* k){return json_node_get_boolean(member(o,
 JsonArray* array(JsonObject* o,const char* k){auto n=json_object_get_member(o,k);need(n&&JSON_NODE_HOLDS_ARRAY(n));return json_node_get_array(n);}
 JsonObject* object_at(JsonArray* a,unsigned i){auto n=json_array_get_element(a,i);need(n&&JSON_NODE_HOLDS_OBJECT(n));return json_node_get_object(n);}
 int private_directory(const std::string& path) {
-    need(!path.empty()&&path[0]=='/',"Нужен абсолютный каталог обновлений");
-    // Inspect each ancestor; no symlink component is accepted.
-    size_t pos=1;
-    while(pos<=path.size()) {
-        pos=path.find('/',pos);auto part=path.substr(0,pos);
-        if(!part.empty()) {struct stat st{};if(lstat(part.c_str(),&st)!=0){need(mkdir(part.c_str(),0700)==0,"Не удалось создать кэш");need(lstat(part.c_str(),&st)==0);}need(S_ISDIR(st.st_mode),"Небезопасный каталог кэша");}
-        if(pos==std::string::npos)break;++pos;
-    }
-    int fd=open(path.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);struct stat st{};
-    if(fd<0||fstat(fd,&st)!=0||st.st_uid!=getuid()||(st.st_mode&0777)!=0700){if(fd>=0)close(fd);throw std::runtime_error("Кэш должен быть личным (0700)");}return fd;
+    need(!path.empty() && path[0]=='/',"Нужен абсолютный каталог обновлений");
+    int parent=open("/",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    need(parent>=0,"Не удалось открыть кэш");
+    try {
+        size_t begin=1;
+        while(begin<path.size()) {
+            auto end=path.find('/',begin);
+            std::string component=path.substr(begin,end==std::string::npos?end:end-begin);
+            need(!component.empty() && component!="." && component!="..","Небезопасный путь кэша");
+            int child=openat(parent,component.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+            if(child<0 && errno==ENOENT) {
+                need(mkdirat(parent,component.c_str(),0700)==0,"Не удалось создать кэш");
+                child=openat(parent,component.c_str(),O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+            }
+            need(child>=0,"Небезопасный каталог кэша");
+            struct stat st{};
+            bool last=end==std::string::npos;
+            bool ok=fstat(child,&st)==0 && (st.st_uid==getuid() || st.st_uid==0);
+            if(last) ok=ok && st.st_uid==getuid() && (st.st_mode&0777)==0700;
+            else ok=ok && ((st.st_mode&0022)==0 || (st.st_uid==0 && (st.st_mode&S_ISVTX)));
+            if(!ok){close(child);throw std::runtime_error("Небезопасные права каталога кэша");}
+            close(parent);parent=child;
+            if(last)return parent;
+            begin=end+1;
+        }
+        throw std::runtime_error("Небезопасный путь кэша");
+    }catch(...){close(parent);throw;}
 }
 std::string read_private(int dir,const std::string& name,size_t limit) {
     int fd=openat(dir,name.c_str(),O_RDONLY|O_NOFOLLOW|O_CLOEXEC);need(fd>=0,"Не удалось прочитать пакет");
@@ -112,7 +129,11 @@ struct Updater::Work {
             need(!cancelled,"Отменено");HttpResult response;Transfer transfer{this,&response,limit};received=0;
             CURL* e=curl_easy_init();need(e,"Нет сетевого транспорта");
             curl_easy_setopt(e,CURLOPT_URL,url.c_str());curl_easy_setopt(e,CURLOPT_USERAGENT,"Machess/" MACHESS_VERSION);
+#if LIBCURL_VERSION_NUM >= 0x075500
+            curl_easy_setopt(e,CURLOPT_PROTOCOLS_STR,fixture?"http,https":"https");
+#else
             curl_easy_setopt(e,CURLOPT_PROTOCOLS,long(fixture?CURLPROTO_HTTP|CURLPROTO_HTTPS:CURLPROTO_HTTPS));
+#endif
             curl_easy_setopt(e,CURLOPT_FOLLOWLOCATION,0L);curl_easy_setopt(e,CURLOPT_SSL_VERIFYPEER,1L);curl_easy_setopt(e,CURLOPT_SSL_VERIFYHOST,2L);
             curl_easy_setopt(e,CURLOPT_CONNECTTIMEOUT_MS,5000L);curl_easy_setopt(e,CURLOPT_TIMEOUT_MS,60000L);curl_easy_setopt(e,CURLOPT_LOW_SPEED_LIMIT,128L);curl_easy_setopt(e,CURLOPT_LOW_SPEED_TIME,10L);curl_easy_setopt(e,CURLOPT_NOSIGNAL,1L);
             curl_easy_setopt(e,CURLOPT_WRITEFUNCTION,&write);curl_easy_setopt(e,CURLOPT_WRITEDATA,&transfer);curl_easy_setopt(e,CURLOPT_HEADERFUNCTION,&header);curl_easy_setopt(e,CURLOPT_HEADERDATA,&response);
