@@ -94,3 +94,12 @@ endif
 if get_option('tests')
   test('release contract', find_program('python3'), args: files('tests/release_contract_test.py'))
 endif
+
+threads = dependency('threads')
+gio = dependency('gio-2.0')
+updater = static_library('machess-updater', 'src/updater.cpp', include_directories: inc, dependencies: [glib, gio, json, curl, threads])
+if get_option('tests')
+  updater_test = executable('updater-test', 'tests/updater_test.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
+  test('updater HTTP and security fixtures', find_program('python3'), args: [files('tests/updates_fixture.py'), updater_test], timeout: 60)
+endif
+
