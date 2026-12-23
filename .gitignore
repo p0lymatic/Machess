@@ -8,8 +8,8 @@
 .env
 *.token
 
-/CODEX_OFFLINE_RESULT.md
-
-/CODEX_REVIEW_RESULT.md
+/AGENTS.md
+/CODEX*.md
+/TASK_*.md
 
 __pycache__/

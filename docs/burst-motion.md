@@ -43,7 +43,7 @@ scripts/verify-burst-installed.sh
 
 Все контейнеры используют существующий `machess-build:input`, без сети, 2 CPU / 2 GiB,
 без swap, Ninja `-j2`. Проверка установленного пакета не монтирует исходники. Точные
-выполненные результаты — в `IMPLEMENTATION.md` и `CODEX_BURST_RESULT.md`.
+выполненные результаты — в `IMPLEMENTATION.md`.
 
 `artifacts/burst-motion/burst-native.mp4` — выборочный захват настоящих GTK2/Xvfb кадров
 с наблюдаемыми интервалами PNG; затем реальный root-capture результата, обрезанный до

@@ -174,7 +174,7 @@ Push, создание репозиториев, а также изменени�
 
 ## Следующий этап: офлайн-соперник и продолжение
 
-TASK_OFFLINE.md: отдельный асинхронный UCI-процесс, восемь уровней Stockfish,
+Офлайн-режим: отдельный асинхронный UCI-процесс, восемь уровней Stockfish,
 журнал начального FEN и всех UCI-ходов с атомарной записью до принятия хода,
 восстановление цвета/режима и строгая граница с человеческим Board API.
 Проверка по вертикальным RED→GREEN этапам; затем настоящий Stockfish, GTK
@@ -311,12 +311,9 @@ Maia: `artifacts/offline-maia-availability.log` — apt-cache show lc0 в
 исходные baseline screenshot/log evidence, LICENSE, reference-v3 и фигуры
 сохранены. Для параметров внутри Docker используйте `scripts/container.sh env …`.
 
-CODEX_RESULT.md не редактировался этой задачей. Финальный handoff вынесен
-в игнорируемый CODEX_OFFLINE_RESULT.md. Push не выполнялся.
-
 ## Результаты и реальный послематчевый разбор
 
-Продолжение по `TASK_RESULTS_REVIEW.md`. Утверждённые PNG, HTML, исходные SVG-пути
+Утверждённые PNG, HTML, исходные SVG-пути
 и motion снова просмотрены; `data/machess.svg` (мандарин), LICENSE и baseline
 не менялись. Результат — отдельный GTK2 dialog с нативными кнопками; обычная
 доска и экран разбора сохраняют 400×400 по центру при 800×480. Системная панель
@@ -486,7 +483,7 @@ online flow проверен только официально совмести�
 Короткий бюджет даёт приблизительные категории, не глубокий окончательный
 шахматный вердикт; результаты кешируются в памяти и после перезапуска считаются
 заново. PKCE остаётся прежним отдельным ограничением; безопасный token-file
-flow не изменялся. CODEX_RESULT.md сохранён без наших правок. Push не выполнялся.
+flow не изменялся.
 
 ## Porcelain checkmate slice (2026-11-28)
 
@@ -621,7 +618,6 @@ Still unverified: real ARM/Hildon build and Maemo Leste/N900 behavior/performanc
 authenticated Lichess play/terminal stream with user credentials, real Maia/lc0.
 Fullscreen verified on desktop GTK2/Xvfb/Openbox only. No PGN, undo, sounds or
 other speculative features added. No host package/service/auth changes, no push.
-Pre-existing user changes to CODEX_RESULT.md were left untouched.
 
 ## Optional board-wide king burst (2026-11-28)
 
