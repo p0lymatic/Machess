@@ -1,7 +1,9 @@
 #include "engine.hpp"
+#include <glib.h>
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 using namespace machess;
@@ -40,7 +42,30 @@ int main(int argc,char**argv) {
     auto result=compatible.take();CHECK(result && result->uci=="e2e4");compatible.stop();spin(compatible,[&]{return compatible.reaped();});
   }
   Uci absent; EngineSettings s;s.executable="/nonexistent/machess-stockfish";absent.start(s,1);CHECK(!absent.error.empty());
+  {
+    // Discovery priority: explicit env, then verified download selection/newest, then system.
+    char* tmp=g_dir_make_tmp("machess-discover-XXXXXX",nullptr);CHECK(tmp);
+    std::string root=tmp;g_free(tmp);
+    std::string xdg=root+"/xdg", eng=xdg+"/machess/engines";
+    CHECK(g_mkdir_with_parents((eng+"/stockfish-15.1").c_str(),0700)==0);
+    CHECK(g_mkdir_with_parents((eng+"/stockfish-17.1").c_str(),0700)==0);
+    auto write_exe=[&](const std::string& path,const std::string& text){
+      CHECK(g_file_set_contents(path.c_str(),text.data(),text.size(),nullptr));
+      CHECK(chmod(path.c_str(),0755)==0);
+    };
+    write_exe(eng+"/stockfish-15.1/stockfish","#!/bin/sh\necho 15.1\n");
+    write_exe(eng+"/stockfish-17.1/stockfish","#!/bin/sh\necho 17.1\n");
+    CHECK(g_setenv("XDG_DATA_HOME",xdg.c_str(),TRUE));
+    CHECK(g_setenv("MACHESS_STOCKFISH",(base+"/uci-good").c_str(),TRUE));
+    CHECK(Uci::discover()==base+"/uci-good");
+    g_unsetenv("MACHESS_STOCKFISH");
+    CHECK(Uci::discover()==eng+"/stockfish-17.1/stockfish");
+    std::string ini="[engine]\nversion=15.1\npath="+eng+"/stockfish-15.1/stockfish\n";
+    CHECK(g_file_set_contents((eng+"/engines.ini").c_str(),ini.data(),ini.size(),nullptr));
+    CHECK(chmod((eng+"/engines.ini").c_str(),0600)==0);
+    CHECK(Uci::discover()==eng+"/stockfish-15.1/stockfish");
+  }
   int status; CHECK(waitpid(-1,&status,WNOHANG)==-1); // no zombie children left
-  std::cout<<"UCI: asynchronous chunks/handshake/ranges/legal replies/none/crash/deadlines/flood/stderr/cancel/generations/reap OK\n";
+  std::cout<<"UCI: asynchronous chunks/handshake/ranges/legal replies/none/crash/deadlines/flood/stderr/cancel/generations/reap/discover OK\n";
  }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}
 }

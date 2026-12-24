@@ -39,6 +39,7 @@ class EngineStore {
     bool select(const std::string& version);
     std::string selected() const;
     std::string executable() const;
+    std::string installed_executable(const std::string& version) const;
     static std::string executable_for(const std::string& directory, const std::string& version);
 };
 }

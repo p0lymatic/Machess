@@ -326,6 +326,10 @@ std::string EngineStore::executable() const{
     auto version=selected();
     return version.empty()?std::string():executable_for(directory_,version);
 }
+std::string EngineStore::installed_executable(const std::string& version) const{
+    if(!valid_version(version)||!installed_version(version))return {};
+    return executable_for(directory_,version);
+}
 void EngineStore::check(){
     if(busy())return;
     versions_.clear();

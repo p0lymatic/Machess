@@ -337,7 +337,7 @@ Maia: `artifacts/offline-maia-availability.log` — apt-cache show lc0 в
 привязывая снимок к прежнему ID/владельцу. Живой online-сеанс по-прежнему
 сохраняет только данные переподключения. Навигация разбора не вызывает save.
 
-Разбор выполняет отдельный асинхронный UCI-процесс системного Stockfish.
+Разбор выполняет отдельный асинхронный UCI-процесс Stockfish (системного или скачанного через приложение).
 Сложность соперника и выбранный Maia-профиль на него не влияют. Используются
 максимальный Skill Level из ответа движка, Threads 1, Hash 16 MiB, Ponder false,
 UCI_LimitStrength false и MultiPV 1 при наличии соответствующих опций.
@@ -816,3 +816,31 @@ Final evidence: `artifacts/updates-ci/13-return-repaint.log`,
 `packages/machess-update.json`. The plain GTK desktop screenshot retains the
 centered 400px board at 800x480 and native theme controls; it is not a Hildon/device
 screenshot. Fixture windows visibly say «Локальная HTTP-проверка».
+
+## Stockfish downloader UI and version selection
+
+`EngineStore` is owned by `App` and defaults to
+`$XDG_DATA_HOME/machess/engines` (same directory as `Uci::discover()`), with
+`MACHESS_ARCH`; smoke runs keep generated state and `XDG_DATA_HOME` isolated.
+`App::tick()` polls `EngineStore::tick()`, so the GTK thread never sleeps or
+joins. The start-screen «Скачать Stockfish…» button and the engine settings
+«Движок» section open the same native dialog: it checks the manifest, lists
+versions newest-first with an «установлена» mark, downloads with progress and
+cancel, verifies SHA256 in `EngineStore`, selects the version in `engines.ini`,
+and reports «Готово» or the store error with «Повторить». The engine settings
+dialog offers «Системный Stockfish» plus installed versions, keeps the manual
+path chooser, persists the chosen version on apply, and warns with a download
+offer if no engine exists when starting a game. If a game is saved without an
+explicit executable, `Uci::discover()` prefers `MACHESS_STOCKFISH`, then the
+selected/newest downloaded binary, then PATH and `/usr/games/stockfish`.
+Production downloads use the fixed GitHub release manifest URL; the loopback
+fixture endpoint is accepted only by smoke scenarios (`engines-download`) via
+`tests/engines_fixture.py --gui`.
+
+Verified locally: `meson test` 15/15 green (including updated engine discovery
+checks in `engine-test`), and `scripts/offline-smoke.sh` green for all 11
+scenarios, including the new `engines-download` GTK fixture (start-screen
+button, manifest list, download to isolated data dir, «Готово», discovered
+path, bot dialog version preselection and saved executable). Real GitHub
+download, network cancellation on a slow device, Maemo Leste/Hildon ARM
+build and N900 touch/CPU behaviour were not exercised here.

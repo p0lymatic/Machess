@@ -106,7 +106,7 @@ if get_option('tests')
 endif
 
 machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cpp', 'src/ui_motion.cpp', 'src/ui_input.cpp', 'src/ui_burst_smoke.cpp', 'src/ui_updates.cpp'],
-  include_directories: inc, link_with: [updater, review, results, offline, engine, evaluation, session, client, http, protocol, model, core],
+  include_directories: inc, link_with: [updater, engine_store, review, results, offline, engine, evaluation, session, client, http, protocol, model, core],
   dependencies: [gtk, cairo, rsvg, glib, gio, json, curl, threads, hildon], cpp_args: ui_args, install: true)
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')

@@ -2,12 +2,15 @@
 #include <glib.h>
 #include <algorithm>
 #include <cerrno>
+#include <vector>
 #include <csignal>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sstream>
 #include <stdexcept>
 #include <sys/socket.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 namespace machess {
@@ -15,8 +18,79 @@ namespace {
 bool safe(const std::string& s) {return s.size()<4096 && s.find_first_of("\r\n") == std::string::npos && s.find('\0')==std::string::npos;}
 void close_fd(int& fd) {if(fd>=0) close(fd);fd=-1;}
 void nonblock(int fd) { fcntl(fd,F_SETFL,fcntl(fd,F_GETFL)|O_NONBLOCK); }
+bool engine_version(const std::string& v) {
+    bool digit=false;
+    for(char c:v) {
+        if(c>='0'&&c<='9') {digit=true;continue;}
+        if(c=='.'&&digit) {digit=false;continue;}
+        return false;
+    }
+    return digit && v.find('.')!=std::string::npos;
+}
+std::vector<std::string> engine_parts(const std::string& v) {
+    std::vector<std::string> parts;std::string cur;
+    for(char c:v) {if(c=='.') {parts.push_back(cur);cur.clear();} else cur.push_back(c);}
+    parts.push_back(cur);
+    for(auto& p:parts) {auto n=p.find_first_not_of('0');p=n==std::string::npos?"0":p.substr(n);}
+    return parts;
+}
+int compare_versions(const std::string& a,const std::string& b) {
+    auto x=engine_parts(a),y=engine_parts(b);
+    while(x.size()<3)x.push_back("0");
+    while(y.size()<3)y.push_back("0");
+    for(size_t i=0;i<3;++i) {
+        if(x[i].size()!=y[i].size())return x[i].size()<y[i].size()?-1:1;
+        if(x[i]!=y[i])return x[i]<y[i]?-1:1;
+    }
+    return 0;
+}
+bool engine_newer(const std::string& a,const std::string& b) {
+    int c=compare_versions(a,b);
+    return c!=0?c>0:a>b;
+}
+std::string downloaded_stockfish() {
+    const char* base=g_get_user_data_dir();
+    if(!base||!*base)return {};
+    std::string dir=std::string(base)+"/machess/engines";
+    auto executable=[&](const std::string& version) {
+        if(!engine_version(version))return std::string{};
+        auto path=dir+"/stockfish-"+version+"/stockfish";
+        return access(path.c_str(),X_OK)==0?path:std::string{};
+    };
+    gchar* data=nullptr;gsize length=0;
+    if(g_file_get_contents((dir+"/engines.ini").c_str(),&data,&length,nullptr)) {
+        std::string chosen;
+        auto k=g_key_file_new();
+        if(g_key_file_load_from_data(k,data,length,G_KEY_FILE_NONE,nullptr)) {
+            auto version=g_key_file_get_string(k,"engine","version",nullptr);
+            if(version)chosen=executable(version);
+            g_free(version);
+        }
+        g_key_file_unref(k);g_free(data);
+        if(!chosen.empty())return chosen;
+    }
+    DIR* d=opendir(dir.c_str());
+    if(!d)return {};
+    std::vector<std::string> versions;
+    while(auto* e=readdir(d)) {
+        std::string name=e->d_name;
+        if(name.rfind("stockfish-",0)!=0)continue;
+        auto version=name.substr(10);
+        if(!executable(version).empty())versions.push_back(version);
+    }
+    closedir(d);
+    if(versions.empty())return {};
+    std::sort(versions.begin(),versions.end(),[](const std::string& a,const std::string& b) {
+        return engine_newer(a,b);
+    });
+    return executable(versions.front());
+}
 }
 std::string Uci::discover() {
+    if(auto env=g_getenv("MACHESS_STOCKFISH"); env&&*env && access(env,X_OK)==0)
+        return env;
+    auto downloaded=downloaded_stockfish();
+    if(!downloaded.empty())return downloaded;
     auto p=g_find_program_in_path("stockfish");
     if(p) {std::string s=p;g_free(p);return s;}
     return access("/usr/games/stockfish",X_OK)==0?"/usr/games/stockfish":"";

@@ -1,10 +1,12 @@
 #pragma once
 #include "client.hpp"
 #include "updater.hpp"
+#include "engine_store.hpp"
 #include "offline.hpp"
 #include "review.hpp"
 #include "result.hpp"
 #include "input.hpp"
+#include <functional>
 #include <memory>
 #include <cairo.h>
 #include <gtk/gtk.h>
@@ -24,6 +26,23 @@ class App {
     void show_updates();
     void updates_tick();
     void updates_smoke_tick();
+    std::unique_ptr<EngineStore> engine_store_;
+    std::string engine_store_error_;
+    GtkWidget *engines_dialog_=nullptr, *engines_hint_=nullptr, *engines_combo_=nullptr,
+              *engines_status_=nullptr, *engines_progress_=nullptr, *engines_download_=nullptr,
+              *engines_cancel_=nullptr, *engines_retry_=nullptr, *engines_play_=nullptr,
+              *engines_path_=nullptr;
+    GtkWidget *bot_dialog_=nullptr, *bot_version_=nullptr, *bot_exe_=nullptr;
+    std::vector<std::string> engines_combo_versions_, bot_versions_;
+    std::string engines_combo_signature_, engines_download_version_, engines_error_note_;
+    bool engines_missing_=false, engines_downloaded_=false, engines_need_check_=false,
+         bot_manual_=false, bot_updating_=false;
+    std::function<void()> engines_on_installed_;
+    void show_engine_download(bool missing, std::function<void()> on_installed = {});
+    void engines_tick();
+    void refresh_engines_combo(const std::string& prefer = {});
+    void refresh_bot_versions(const std::string& prefer = {});
+    bool engine_available() const;
     Review review_;
     Board review_board_;
     std::vector<std::string> review_sans_;

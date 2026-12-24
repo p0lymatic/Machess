@@ -9,6 +9,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <csignal>
@@ -74,11 +75,13 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     : offline_smoke_(std::move(offline_smoke)), smoke_(smoke || !offline_smoke_.empty()), screenshot_dir_(std::move(screenshots)) {
     config_path_ = std::string(g_get_user_config_dir()) + "/machess/appearance.ini";
     std::string state;
+    bool generated_state = false;
     if (smoke_) {
         if (smoke_state.empty()) {
             auto tmp = g_dir_make_tmp("machess-ui-XXXXXX", nullptr);
             if (!tmp) throw std::runtime_error("Не удалось создать тестовый каталог");
             smoke_state = tmp; g_free(tmp);
+            generated_state = true;
         }
         state = smoke_state + "/state";
         config_path_ = smoke_state + "/appearance.ini";
@@ -99,6 +102,17 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
         updater_=std::make_unique<Updater>(state+"/updates",MACHESS_PLATFORM,MACHESS_ARCH,fixture);
         if(!smoke_) updater_->startup(g_get_real_time()/G_USEC_PER_SEC);
     } catch(const std::exception& e) {updater_error_=e.what();}
+    try {
+        std::string fixture;
+        if(smoke_ && offline_smoke_.rfind("engines",0)==0) {
+            const char* endpoint=g_getenv("MACHESS_ENGINES_FIXTURE");
+            if(!endpoint) throw std::runtime_error("Нужен локальный fixture движков");
+            fixture=endpoint;
+        }
+        // Offline smoke isolates XDG_DATA_HOME; a generated --smoke-test dir must too.
+        std::string directory=generated_state?smoke_state+"/data/machess/engines":std::string{};
+        engine_store_=std::make_unique<EngineStore>(directory,MACHESS_ARCH,fixture);
+    } catch(const std::exception& e) {engine_store_error_=e.what();}
     offline_ = std::make_unique<Offline>(*store_);
     flipped_ = offline_->record().flipped;
     online_ = offline_->record().mode == "online";
@@ -663,6 +677,36 @@ bool App::open_online(const std::string& id, const std::string& color) {
     client_.open_game(id);update();return true;
 }
 
+void App::refresh_bot_versions(const std::string& prefer) {
+    if (!bot_version_) return;
+    auto installed = engine_store_ ? engine_store_->installed() : std::vector<std::string>{};
+    std::string target = prefer;
+    bot_updating_ = true;
+    if (target.empty()) {
+        int active = gtk_combo_box_get_active(GTK_COMBO_BOX(bot_version_));
+        if (active > 0 && size_t(active - 1) < bot_versions_.size())
+            target = bot_versions_[active - 1];
+    }
+    GtkTreeModel *model = gtk_combo_box_get_model(GTK_COMBO_BOX(bot_version_));
+    int count = model ? gtk_tree_model_iter_n_children(model, nullptr) : 0;
+    for (int i = 0; i < count; ++i) gtk_combo_box_remove_text(GTK_COMBO_BOX(bot_version_), 0);
+    bot_versions_ = installed;
+    gtk_combo_box_append_text(GTK_COMBO_BOX(bot_version_), "Системный Stockfish");
+    int active = 0;
+    for (size_t i = 0; i < bot_versions_.size(); ++i) {
+        gtk_combo_box_append_text(GTK_COMBO_BOX(bot_version_), bot_versions_[i].c_str());
+        if (bot_versions_[i] == target) active = int(i) + 1;
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(bot_version_), active);
+    if (!prefer.empty() && active > 0 && engine_store_ && bot_exe_) {
+        auto path = engine_store_->installed_executable(bot_versions_[active - 1]);
+        if (!path.empty()) {
+            gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(bot_exe_), path.c_str());
+            bot_manual_ = false;
+        }
+    }
+    bot_updating_ = false;
+}
 void App::bot_dialog(bool configure) {
     auto d = gtk_dialog_new_with_buttons(configure ? "Движок" : "С компьютером", GTK_WINDOW(window_),
         GTK_DIALOG_DESTROY_WITH_PARENT, "Отмена", GTK_RESPONSE_CANCEL,
@@ -682,6 +726,7 @@ void App::bot_dialog(bool configure) {
     gtk_widget_set_sensitive(color, !configure);
     auto level = combo(box, "bot-level", "Уровень", {"1 · Начальный", "2 · Лёгкий", "3 · Умеренный", "4 · Средний", "5 · Сложный", "6 · Сильный", "7 · Очень сильный", "8 · Максимальный"}, offline_->record().engine.level - 1);
     auto extra = gtk_expander_new("Движок");pack(box, extra);
+    gtk_expander_set_expanded(GTK_EXPANDER(extra), configure);
     auto settings = gtk_vbox_new(FALSE, 8);gtk_container_add(GTK_CONTAINER(extra), settings);
     auto file = [&](const char* title, const std::string& path) {
         auto row = gtk_hbox_new(FALSE, 10);pack(row, label(title), true);
@@ -689,17 +734,119 @@ void App::bot_dialog(bool configure) {
         if (!path.empty()) gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(w), path.c_str());
         gtk_widget_set_size_request(w, 260, 40);pack(row, w);pack(settings, row);return w;
     };
-    auto exe = file("Исполняемый файл", offline_->record().engine.executable.empty() ? Uci::discover() : offline_->record().engine.executable);
-    struct Binding {App* app; GtkWidget *color, *level, *exe; bool configure;};
-    auto b = new Binding{this, color, level, exe, configure};
+    bot_versions_ = engine_store_ ? engine_store_->installed() : std::vector<std::string>{};
+    auto vrow = gtk_hbox_new(FALSE, 10); pack(vrow, label("Версия"), true);
+    auto version = gtk_combo_box_new_text(); gtk_widget_set_name(version, "bot-version");
+    gtk_combo_box_append_text(GTK_COMBO_BOX(version), "Системный Stockfish");
+    for (auto& v : bot_versions_) gtk_combo_box_append_text(GTK_COMBO_BOX(version), v.c_str());
+    gtk_widget_set_size_request(version, 260, 40);
+    pack(vrow, version); pack(settings, vrow);
+    std::string recorded = offline_->record().engine.executable;
+    std::string chosen_path;
+    int version_active = 0;
+    bool manual = false;
+    if (!recorded.empty()) {
+        chosen_path = recorded;
+        for (size_t i = 0; i < bot_versions_.size(); ++i)
+            if (engine_store_ && engine_store_->installed_executable(bot_versions_[i]) == recorded) {
+                version_active = int(i) + 1;
+                break;
+            }
+        if (version_active == 0) manual = true;
+    } else {
+        std::string selected_exe = engine_store_ ? engine_store_->executable() : std::string{};
+        std::string discovered = Uci::discover();
+        chosen_path = !selected_exe.empty() ? selected_exe : discovered;
+        for (size_t i = 0; i < bot_versions_.size(); ++i)
+            if (!chosen_path.empty() && engine_store_ &&
+                engine_store_->installed_executable(bot_versions_[i]) == chosen_path) {
+                version_active = int(i) + 1;
+                break;
+            }
+    }
+    bot_manual_ = manual;
+    gtk_combo_box_set_active(GTK_COMBO_BOX(version), version_active);
+    auto download = action("Скачать Stockfish…", [this] {
+        show_engine_download(false, [this] {
+            refresh_bot_versions(engine_store_ ? engine_store_->selected() : std::string{});
+        });
+    });
+    gtk_widget_set_name(download, "bot-download-stockfish");
+    gtk_widget_set_sensitive(download, bool(engine_store_));
+    pack(settings, download);
+    auto exe = file("Исполняемый файл", chosen_path);
+    gtk_widget_set_name(exe, "bot-executable");
+    bot_dialog_ = d; bot_version_ = version; bot_exe_ = exe; bot_updating_ = false;
+    g_signal_connect(version, "changed", G_CALLBACK(+[](GtkComboBox *combo, gpointer p) {
+        auto a = static_cast<App*>(p);
+        if (a->bot_updating_ || !a->bot_exe_) return;
+        int active = gtk_combo_box_get_active(combo);
+        a->bot_updating_ = true;
+        if (active <= 0) {
+            gtk_file_chooser_unselect_all(GTK_FILE_CHOOSER(a->bot_exe_));
+            a->bot_manual_ = false;
+        } else if (size_t(active - 1) < a->bot_versions_.size() && a->engine_store_) {
+            auto path = a->engine_store_->installed_executable(a->bot_versions_[active - 1]);
+            if (!path.empty()) gtk_file_chooser_set_filename(GTK_FILE_CHOOSER(a->bot_exe_), path.c_str());
+            a->bot_manual_ = false;
+        }
+        a->bot_updating_ = false;
+    }), this);
+    g_signal_connect(exe, "file-set", G_CALLBACK(+[](GtkFileChooser *chooser, gpointer p) {
+        auto a = static_cast<App*>(p);
+        if (a->bot_updating_ || !a->bot_version_ || !a->engine_store_) return;
+        gchar *filename = gtk_file_chooser_get_filename(chooser);
+        std::string path = filename ? filename : "";
+        g_free(filename);
+        if (path.empty()) return;
+        int matched = 0;
+        for (size_t i = 0; i < a->bot_versions_.size(); ++i)
+            if (a->engine_store_->installed_executable(a->bot_versions_[i]) == path) {
+                matched = int(i) + 1;
+                break;
+            }
+        a->bot_updating_ = true;
+        gtk_combo_box_set_active(GTK_COMBO_BOX(a->bot_version_), matched);
+        a->bot_updating_ = false;
+        a->bot_manual_ = matched == 0;
+    }), this);
+    struct Binding {App* app; GtkWidget *color, *level, *exe, *version; bool configure;};
+    auto b = new Binding{this, color, level, exe, version, configure};
     g_signal_connect_data(d, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer ptr) {
         auto b = static_cast<Binding*>(ptr);auto a = b->app;
         if (response == GTK_RESPONSE_ACCEPT) {
             EngineSettings engine;
             engine.level = gtk_combo_box_get_active(GTK_COMBO_BOX(b->level)) + 1;
             engine.profile = "stockfish";
-            auto exe = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->exe));
-            if (exe) {engine.executable = exe;g_free(exe);}
+            int active = gtk_combo_box_get_active(GTK_COMBO_BOX(b->version));
+            std::string chosen;
+            if (active > 0 && size_t(active - 1) < a->bot_versions_.size() && a->engine_store_)
+                chosen = a->engine_store_->installed_executable(a->bot_versions_[active - 1]);
+            std::string path;
+            auto filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->exe));
+            if (filename) {path = filename; g_free(filename);}
+            if (!chosen.empty()) engine.executable = chosen;
+            else if (active > 0 || a->bot_manual_) engine.executable = path;
+            else engine.executable = "";
+            if (!b->configure) {
+                std::string effective = engine.executable.empty() ? Uci::discover() : engine.executable;
+                if (effective.empty() || access(effective.c_str(), X_OK) != 0) {
+                    auto m = gtk_message_dialog_new(GTK_WINDOW(dialog), GTK_DIALOG_MODAL,
+                        GTK_MESSAGE_WARNING, GTK_BUTTONS_NONE, "%s",
+                        "Stockfish не найден.\nСкачайте версию движка или укажите путь к исполняемому файлу.");
+                    gtk_dialog_add_buttons(GTK_DIALOG(m), "Отмена", GTK_RESPONSE_CANCEL,
+                                           "Скачать Stockfish…", GTK_RESPONSE_ACCEPT, nullptr);
+                    int r = gtk_dialog_run(GTK_DIALOG(m));
+                    gtk_widget_destroy(m);
+                    if (r == GTK_RESPONSE_ACCEPT)
+                        a->show_engine_download(false, [a] {
+                            a->refresh_bot_versions(a->engine_store_ ? a->engine_store_->selected() : std::string{});
+                        });
+                    return;
+                }
+            }
+            if (active > 0 && a->engine_store_ && size_t(active - 1) < a->bot_versions_.size())
+                a->engine_store_->select(a->bot_versions_[active - 1]);
             Session s; s.mode = "bot"; s.engine = engine;
             s.human_white = gtk_combo_box_get_active(GTK_COMBO_BOX(b->color)) == 0;
             s.flipped = !s.human_white;
@@ -715,7 +862,230 @@ void App::bot_dialog(bool configure) {
         }
         gtk_widget_destroy(GTK_WIDGET(dialog));
     }), b, +[](gpointer p, GClosure*) {delete static_cast<Binding*>(p);}, GConnectFlags(0));
+    g_signal_connect(d, "destroy", G_CALLBACK(+[](GtkWidget* widget, gpointer p) {
+        auto a = static_cast<App*>(p);
+        if (a->bot_dialog_ == widget) {
+            a->bot_dialog_ = nullptr; a->bot_version_ = nullptr; a->bot_exe_ = nullptr;
+            a->bot_manual_ = false; a->bot_updating_ = false;
+            a->engines_on_installed_ = {};
+            a->bot_versions_.clear();
+        }
+    }), this);
     present_panel(d);
+}
+void App::refresh_engines_combo(const std::string& prefer) {
+    if (!engines_combo_ || !engine_store_) return;
+    auto versions = engine_store_->versions();
+    auto installed = engine_store_->installed();
+    std::set<std::string> present(installed.begin(), installed.end());
+    std::string signature;
+    for (auto& a : versions) signature += a.version + (present.count(a.version) ? "+" : "-") + ";";
+    if (signature == engines_combo_signature_ && prefer.empty()) return;
+    std::string target = prefer;
+    if (target.empty()) {
+        int active = gtk_combo_box_get_active(GTK_COMBO_BOX(engines_combo_));
+        if (active >= 0 && size_t(active) < engines_combo_versions_.size())
+            target = engines_combo_versions_[size_t(active)];
+    }
+    for (size_t i = 0; i < engines_combo_versions_.size(); ++i)
+        gtk_combo_box_remove_text(GTK_COMBO_BOX(engines_combo_), 0);
+    engines_combo_versions_.clear();
+    int active = -1;
+    for (auto& a : versions) {
+        std::string text = a.version + (present.count(a.version) ? " · установлена" : "");
+        gtk_combo_box_append_text(GTK_COMBO_BOX(engines_combo_), text.c_str());
+        engines_combo_versions_.push_back(a.version);
+        if (a.version == target) active = int(engines_combo_versions_.size()) - 1;
+    }
+    if (active < 0 && !engines_combo_versions_.empty()) active = 0;
+    if (!engines_combo_versions_.empty()) gtk_combo_box_set_active(GTK_COMBO_BOX(engines_combo_), active);
+    engines_combo_signature_ = signature;
+}
+void App::show_engine_download(bool missing, std::function<void()> on_installed) {
+    if (engines_dialog_) {
+        engines_missing_ = engines_missing_ || missing;
+        if (on_installed) engines_on_installed_ = std::move(on_installed);
+        gtk_window_present(GTK_WINDOW(engines_dialog_));
+        return;
+    }
+    engines_missing_ = missing;
+    engines_on_installed_ = std::move(on_installed);
+    engines_download_version_.clear();
+    engines_downloaded_ = false;
+    engines_error_note_.clear();
+    engines_combo_signature_ = "@";
+    engines_combo_versions_.clear();
+    engines_need_check_ = false;
+    auto d = gtk_dialog_new_with_buttons("Stockfish", GTK_WINDOW(window_),
+        GTK_DIALOG_DESTROY_WITH_PARENT, "Закрыть", GTK_RESPONSE_CLOSE, nullptr);
+    engines_dialog_ = d;
+    gtk_window_set_default_size(GTK_WINDOW(d), 460, -1);
+    auto box = GTK_DIALOG(d)->vbox;
+    gtk_container_set_border_width(GTK_CONTAINER(box), 12);
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+    engines_hint_ = gtk_label_new(missing
+        ? "Stockfish не найден. Скачайте версию движка или укажите путь в настройках."
+        : "Выберите версию Stockfish для загрузки.");
+    gtk_label_set_line_wrap(GTK_LABEL(engines_hint_), TRUE);
+    gtk_misc_set_alignment(GTK_MISC(engines_hint_), 0, .5);
+    gtk_widget_set_size_request(engines_hint_, 420, -1);
+    pack(box, engines_hint_);
+    auto row = gtk_hbox_new(FALSE, 8);
+    pack(row, label("Версия"), true);
+    engines_combo_ = gtk_combo_box_new_text();
+    gtk_widget_set_name(engines_combo_, "engine-version");
+    gtk_widget_set_size_request(engines_combo_, 280, 40);
+    pack(row, engines_combo_);
+    pack(box, row);
+    engines_status_ = gtk_label_new(engine_store_ ? "Загрузка списка версий…" : engine_store_error_.c_str());
+    gtk_label_set_line_wrap(GTK_LABEL(engines_status_), TRUE);
+    gtk_misc_set_alignment(GTK_MISC(engines_status_), 0, .5);
+    gtk_widget_set_size_request(engines_status_, 420, -1);
+    pack(box, engines_status_);
+    engines_progress_ = gtk_progress_bar_new();
+    pack(box, engines_progress_);
+    auto actions_row = gtk_hbox_new(FALSE, 8);
+    pack(box, actions_row);
+    auto add = [&](GtkWidget* widget) { pack(actions_row, widget, true); };
+    engines_download_ = action("Скачать", [this] {
+        if (!engine_store_) return;
+        int active = gtk_combo_box_get_active(GTK_COMBO_BOX(engines_combo_));
+        if (active < 0 || size_t(active) >= engines_combo_versions_.size()) return;
+        auto version = engines_combo_versions_[size_t(active)];
+        engines_error_note_.clear();
+        engines_downloaded_ = false;
+        if (engine_store_->download(version)) {
+            engines_download_version_ = version;
+            engines_tick();
+        }
+    });
+    gtk_widget_set_name(engines_download_, "engine-download");
+    add(engines_download_);
+    engines_cancel_ = action("Отмена", [this] {
+        if (!engine_store_) return;
+        engine_store_->cancel();
+        engines_tick();
+    });
+    add(engines_cancel_);
+    engines_retry_ = action("Повторить", [this] {
+        if (!engine_store_) return;
+        engines_error_note_.clear();
+        engines_downloaded_ = false;
+        engines_download_version_.clear();
+        engine_store_->check();
+        engines_tick();
+    });
+    gtk_widget_set_no_show_all(engines_retry_, TRUE);
+    gtk_widget_hide(engines_retry_);
+    add(engines_retry_);
+    if (missing) {
+        engines_play_ = action("Играть", [this] {
+            gtk_widget_destroy(engines_dialog_);
+            bot_dialog();
+        });
+        gtk_widget_set_no_show_all(engines_play_, TRUE);
+        gtk_widget_hide(engines_play_);
+        add(engines_play_);
+        engines_path_ = action("Указать путь…", [this] {
+            gtk_widget_destroy(engines_dialog_);
+            bot_dialog(true);
+        });
+        add(engines_path_);
+    }
+    g_signal_connect(d, "response", G_CALLBACK(+[](GtkDialog* dialog, gint, gpointer) {
+        gtk_widget_destroy(GTK_WIDGET(dialog));
+    }), nullptr);
+    g_signal_connect(d, "destroy", G_CALLBACK(+[](GtkWidget* widget, gpointer p) {
+        auto a = static_cast<App*>(p);
+        if (a->engines_dialog_ == widget) {
+            if (a->engine_store_ && a->engine_store_->busy()) a->engine_store_->cancel();
+            a->engines_dialog_ = a->engines_hint_ = a->engines_combo_ = a->engines_status_ = nullptr;
+            a->engines_progress_ = a->engines_download_ = a->engines_cancel_ = nullptr;
+            a->engines_retry_ = a->engines_play_ = a->engines_path_ = nullptr;
+            a->engines_combo_versions_.clear();
+            a->engines_combo_signature_ = "@";
+            a->engines_download_version_.clear();
+            a->engines_downloaded_ = false;
+            a->engines_need_check_ = false;
+            a->engines_error_note_.clear();
+            a->engines_on_installed_ = {};
+        }
+    }), this);
+    if (engine_store_) {
+        if (!engine_store_->busy()) engine_store_->check();
+        else engines_need_check_ = true;
+    }
+    present_panel(d);
+    engines_tick();
+}
+void App::engines_tick() {
+    if (!engines_dialog_) return;
+    if (!engine_store_) {
+        gtk_label_set_text(GTK_LABEL(engines_status_), engine_store_error_.c_str());
+        gtk_widget_set_sensitive(engines_combo_, FALSE);
+        gtk_widget_set_sensitive(engines_download_, FALSE);
+        gtk_widget_set_sensitive(engines_cancel_, FALSE);
+        gtk_widget_hide(engines_progress_);
+        return;
+    }
+    if (engines_need_check_ && !engine_store_->busy()) {
+        engines_need_check_ = false;
+        engine_store_->check();
+    }
+    auto state = engine_store_->state();
+    bool busy = engine_store_->busy();
+    if (!busy) {
+        if (!engines_download_version_.empty()) {
+            if (state == EngineStoreState::Ready) {
+                auto version = engines_download_version_;
+                engines_download_version_.clear();
+                engines_error_note_.clear();
+                if (engine_store_->select(version)) {
+                    engines_downloaded_ = true;
+                } else {
+                    engines_downloaded_ = false;
+                    engines_error_note_ = "Не удалось сохранить выбор движка";
+                }
+                refresh_engines_combo(version);
+                if (engines_downloaded_ && engines_on_installed_) engines_on_installed_();
+            } else if (state == EngineStoreState::Error || state == EngineStoreState::Cancelled) {
+                engines_download_version_.clear();
+                engines_downloaded_ = false;
+            }
+        }
+        if (state == EngineStoreState::Ready && !engine_store_->versions().empty()) refresh_engines_combo();
+        else if (engine_store_->versions().empty()) refresh_engines_combo();
+    }
+    bool downloading = busy && state == EngineStoreState::Downloading;
+    std::string status;
+    if (busy) {
+        if (state == EngineStoreState::Checking) status = "Загрузка списка версий…";
+        else if (downloading) {
+            int pct = int(engine_store_->progress() * 100.);
+            status = "Загрузка " + engines_download_version_ + "… " + std::to_string(pct) + "%";
+        } else status = engine_store_->message();
+    } else if (state == EngineStoreState::Ready && engines_downloaded_) status = "Готово";
+    else status = engine_store_->message();
+    if (!engines_error_note_.empty()) status = engines_error_note_;
+    gtk_label_set_text(GTK_LABEL(engines_status_), status.c_str());
+    if (downloading) {
+        gtk_widget_show(engines_progress_);
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(engines_progress_), engine_store_->progress());
+    } else gtk_widget_hide(engines_progress_);
+    bool have_versions = !engine_store_->versions().empty();
+    int active = gtk_combo_box_get_active(GTK_COMBO_BOX(engines_combo_));
+    gtk_widget_set_sensitive(engines_combo_, have_versions && !busy && state != EngineStoreState::Checking);
+    gtk_widget_set_sensitive(engines_download_, have_versions && !busy && active >= 0);
+    gtk_widget_set_sensitive(engines_cancel_, busy);
+    bool show_retry = !busy && (state == EngineStoreState::Error || state == EngineStoreState::Cancelled ||
+                                (state == EngineStoreState::Ready && !have_versions));
+    if (show_retry) gtk_widget_show(engines_retry_); else gtk_widget_hide(engines_retry_);
+    gtk_widget_set_sensitive(engines_retry_, show_retry);
+    if (engines_play_) {
+        bool can_play = !busy && (engines_downloaded_ || !engine_store_->selected().empty());
+        if (can_play) gtk_widget_show(engines_play_); else gtk_widget_hide(engines_play_);
+        gtk_widget_set_sensitive(engines_play_, can_play);
+    }
 }
 void App::report(const std::string &s) {
     message_ = s;
@@ -762,16 +1132,14 @@ void App::present_panel(GtkWidget *widget) {
             delete f;
         });
 }
+bool App::engine_available() const {
+    if (!offline_->record().engine.executable.empty()) return true;
+    if (engine_store_ && !engine_store_->executable().empty()) return true;
+    return !Uci::discover().empty();
+}
 void App::start_stockfish() {
-    if (Uci::discover().empty() && offline_->record().engine.executable.empty()) {
-        auto d = gtk_message_dialog_new(GTK_WINDOW(window_), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
-                                        GTK_BUTTONS_NONE, "%s",
-                                        "Stockfish не найден.\nУкажите путь к исполняемому файлу движка.");
-        gtk_dialog_add_buttons(GTK_DIALOG(d), "Отмена", GTK_RESPONSE_CANCEL,
-                               "Указать путь к Stockfish…", GTK_RESPONSE_ACCEPT, nullptr);
-        int r = gtk_dialog_run(GTK_DIALOG(d));
-        gtk_widget_destroy(d);
-        if (r == GTK_RESPONSE_ACCEPT) bot_dialog(true);
+    if (!engine_available()) {
+        show_engine_download(true);
         return;
     }
     bot_dialog();
@@ -834,9 +1202,16 @@ void App::show_start_screen() {
          }));
     auto download = gtk_button_new_with_label("Скачать Stockfish…");
     gtk_widget_set_name(download, "start-download-stockfish");
-    gtk_widget_set_sensitive(download, FALSE);
-    gtk_widget_set_tooltip_text(download, "Загрузка движка появится в следующей версии");
+    gtk_widget_set_sensitive(download, bool(engine_store_));
+    gtk_widget_set_tooltip_text(download, "Загрузить Stockfish с выбором версии");
     pack(box, download);
+    g_signal_connect(download, "clicked", G_CALLBACK(+[](GtkButton *button, gpointer p) {
+                         auto a = static_cast<App *>(p);
+                         auto panel = gtk_widget_get_toplevel(GTK_WIDGET(button));
+                         if (panel) gtk_widget_destroy(panel);
+                         a->show_engine_download(false);
+                     }),
+                     this);
     g_signal_connect(d, "response", G_CALLBACK(+[](GtkDialog *dialog, gint, gpointer) {
                          gtk_widget_destroy(GTK_WIDGET(dialog));
                      }),
@@ -1293,6 +1668,8 @@ gboolean App::tick(gpointer p) {
     try {
         a->client_.tick();
         a->updates_tick();
+        if(a->engine_store_) a->engine_store_->tick();
+        a->engines_tick();
         a->sync_result();
         auto reviewed=a->review_.evaluated();bool was_reviewing=a->review_.running();
         a->review_.tick();
@@ -1574,7 +1951,7 @@ void App::offline_smoke_tick() {
             for (auto name : {"Играть со Stockfish", "Локальная партия (двое)", "Lichess", "Оформление", "Обновления"})
                 check(find_control(start_panel_, name) != nullptr, "native start screen button");
             auto download = find_control(start_panel_, "start-download-stockfish");
-            check(download && !gtk_widget_get_sensitive(download), "reserved Stockfish download button");
+            check(download && gtk_widget_get_sensitive(download), "active Stockfish download button");
             capture(start_panel_, "native-start-screen.png");
             gtk_button_clicked(GTK_BUTTON(find_control(start_panel_, "Локальная партия (двое)")));
             smoke_step_ = 1;
@@ -1643,6 +2020,83 @@ void App::offline_smoke_tick() {
             check(client_.pending_move.empty(), "engine cannot submit Board move");
             check(store_->load()->mode == "online", "online stores only reconnect identity");
             capture(window_, "native-online-engine-stopped.png");done();
+        }
+    } else if (offline_smoke_ == "engines-download") {
+        auto combo_text=[&](GtkWidget* w) {
+            gchar* t=gtk_combo_box_get_active_text(GTK_COMBO_BOX(w));
+            std::string s=t?t:"";g_free(t);return s;
+        };
+        if (smoke_step_ == 0) {
+            check(engine_store_ != nullptr, engine_store_error_.c_str());
+            check(offline_->record().moves.empty(), "smoke must start in isolated empty state");
+            show_start_screen();
+            check(start_panel_ != nullptr, "native start screen");
+            auto button=find_control(start_panel_,"start-download-stockfish");
+            check(button && gtk_widget_get_sensitive(button), "active Stockfish download button");
+            capture(start_panel_,"native-start-download.png");
+            gtk_button_clicked(GTK_BUTTON(button));
+            check(engines_dialog_ && !start_panel_, "download dialog from start screen");
+            smoke_step_=1;
+        } else if (smoke_step_ == 1) {
+            check(engine_store_ != nullptr, engine_store_error_.c_str());
+            if (engine_store_->busy()) return;
+            check(engine_store_->state() == EngineStoreState::Ready, engine_store_->message().c_str());
+            check(engine_store_->versions().size() == 3, "fixture manifest versions");
+            check(engines_dialog_ && engines_combo_, "native engine dialog");
+            auto combo=find_control(engines_dialog_,"engine-version");
+            check(combo && gtk_combo_box_get_active(GTK_COMBO_BOX(combo))==0, "newest version selected");
+            check(combo_text(combo).find("17.1")==0, "newest version listed");
+            auto download=find_control(engines_dialog_,"Скачать");
+            check(download && gtk_widget_get_sensitive(download), "download action enabled");
+            capture(engines_dialog_,"native-engine-versions.png");
+            gtk_button_clicked(GTK_BUTTON(download));
+            smoke_step_=2;
+        } else if (smoke_step_ == 2) {
+            check(engine_store_ != nullptr, engine_store_error_.c_str());
+            if (engine_store_->busy()) return;
+            check(engines_downloaded_, "fixture engine download completed");
+            check(engine_store_->selected()=="17.1", "downloaded version selected");
+            auto exe=engine_store_->executable();
+            struct stat st{};
+            check(!exe.empty() && stat(exe.c_str(),&st)==0 && S_ISREG(st.st_mode) && (st.st_mode&0111), "engine executable installed");
+            gchar* data=nullptr;gsize len=0;
+            check(g_file_get_contents(exe.c_str(),&data,&len,nullptr),"read engine fixture");
+            std::string bytes(data,len);g_free(data);
+            check(bytes=="#!/bin/sh\necho stockfish 17.1 amd64\n", "verified engine bytes");
+            check(Uci::discover()==exe, "discover finds downloaded engine before system");
+            check(engines_status_ && std::string(gtk_label_get_text(GTK_LABEL(engines_status_)))=="Готово", "ready status");
+            auto combo=find_control(engines_dialog_,"engine-version");
+            check(combo_text(combo).find("установлена")!=std::string::npos, "installed mark");
+            capture(engines_dialog_,"native-engine-ready.png");
+            auto close=find_control(engines_dialog_,"Закрыть");
+            check(close, "close action");
+            gtk_button_clicked(GTK_BUTTON(close));
+            smoke_step_=3;
+        } else if (smoke_step_ == 3) {
+            check(!engines_dialog_, "download dialog closed");
+            bot_dialog();
+            auto tops=gtk_window_list_toplevels();GtkWidget* dialog=nullptr;
+            for(auto t=tops;t;t=t->next) if(find_control(GTK_WIDGET(t->data),"bot-level")){dialog=GTK_WIDGET(t->data);break;}
+            g_list_free(tops);
+            check(dialog,"native bot dialog");
+            auto version=find_control(dialog,"bot-version");
+            check(version && gtk_combo_box_get_active(GTK_COMBO_BOX(version))==1, "downloaded version preselected");
+            check(combo_text(version)=="17.1", "downloaded version label");
+            auto exe=engine_store_->executable();
+            auto chooser=find_control(dialog,"bot-executable");
+            check(chooser,"native executable chooser");
+            gchar* fn=gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(chooser));
+            std::string path=fn?fn:"";g_free(fn);
+            check(path==exe,"executable field matches downloaded version");
+            gtk_combo_box_set_active(GTK_COMBO_BOX(find_control(dialog,"bot-color")),0);
+            gtk_combo_box_set_active(GTK_COMBO_BOX(find_control(dialog,"bot-level")),1);
+            capture(dialog,"native-bot-downloaded-engine.png");
+            gtk_dialog_response(GTK_DIALOG(dialog),GTK_RESPONSE_ACCEPT);
+            check(offline_->record().mode=="bot", "bot game uses downloaded engine");
+            check(offline_->record().engine.executable==exe, "chosen executable saved");
+            auto saved=store_->load();
+            check(saved && saved->engine.executable==exe, "session stores downloaded path");
+            done();
         }
     } else throw std::runtime_error("Unknown offline smoke stage");
     if (!offline_->error.empty()) throw std::runtime_error(offline_->error);

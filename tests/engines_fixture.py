@@ -113,13 +113,18 @@ def handler(scenario):
 def main():
     servers = []
     env = os.environ.copy()
+    args = sys.argv[1:]
+    gui = '--gui' in args
+    args = [a for a in args if a != '--gui']
     try:
         for scenario in SCENARIOS:
             server = ThreadingHTTPServer(('127.0.0.1', 0), handler(scenario))
             threading.Thread(target=server.serve_forever, daemon=True).start()
             servers.append(server)
             env['MACHESS_ENGINES_FIXTURE_' + scenario.upper()] = f'http://127.0.0.1:{server.server_port}'
-        result = subprocess.run(sys.argv[1:], env=env, timeout=90)
+        if gui:
+            env['MACHESS_ENGINES_FIXTURE'] = env['MACHESS_ENGINES_FIXTURE_GOOD']
+        result = subprocess.run(args, env=env, timeout=90)
     finally:
         for server in servers:
             server.shutdown()
