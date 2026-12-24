@@ -99,6 +99,11 @@ if get_option('tests')
   updater_test = executable('updater-test', 'tests/updater_test.cpp', link_with: updater, include_directories: inc, dependencies: [glib, gio, json, curl, threads])
   test('updater HTTP and security fixtures', find_program('python3'), args: [files('tests/updates_fixture.py'), updater_test], timeout: 60)
 endif
+engine_store = static_library('machess-engine-store', 'src/engine_store.cpp', include_directories: inc, dependencies: [glib, json, curl, threads])
+if get_option('tests')
+  engine_store_test = executable('engine-store-test', 'tests/engine_store_test.cpp', link_with: engine_store, include_directories: inc, dependencies: [glib, json, curl, threads])
+  test('engine store manifest/download/security fixtures', find_program('python3'), args: [files('tests/engines_fixture.py'), engine_store_test], timeout: 60)
+endif
 
 machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cpp', 'src/ui_motion.cpp', 'src/ui_input.cpp', 'src/ui_burst_smoke.cpp', 'src/ui_updates.cpp'],
   include_directories: inc, link_with: [updater, review, results, offline, engine, evaluation, session, client, http, protocol, model, core],

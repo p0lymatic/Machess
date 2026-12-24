@@ -63,6 +63,11 @@ OAuth PKCE пока не реализован; выбран разрешённы
 Офлайн: **Меню → С компьютером**, выберите цвет и уровень 1–8. Нужен системный
 Stockfish (PATH или `/usr/games/stockfish`); в пакете он указан как Suggests и
 не вложен в приложение. Исполняемый файл можно выбрать в разделе «Движок».
+Ядро загрузчика бинарников (`src/engine_store.cpp`) скачивает версии из манифеста
+`https://github.com/p0lymatic/Machess/releases/download/engines/stockfish-manifest.json`
+(schema 1, ассеты `stockfish-<version>-<armv7|amd64>`, размер до 16 МиБ, SHA256)
+в `~/.local/share/machess/engines`; выбор версии хранится в `engines.ini` (0600).
+UI выбора версии пока не подключён.
 Один поток, Hash 16 MiB, Ponder off. Это не общий расход памяти: в проверке
 amd64 Stockfish 15.1 пик дочернего процесса составил около 133 MiB с NNUE.
 Уровни — относительная сложность, без обещаний Lichess/FIDE Elo.
