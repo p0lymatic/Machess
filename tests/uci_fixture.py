@@ -17,9 +17,6 @@ for line in sys.stdin:
             print('option name Hash type spin default 16 min 1 max 256')
             print('option name Ponder type check default false')
             print('option name UCI_LimitStrength type check default false')
-        if mode=='maia':
-            print('option name WeightsFile type string default <autodiscover>')
-            print('option name Backend type combo default random var random var blas')
         print('uciok',flush=True)
     elif line.startswith('position '): position=line
     elif line=='isready': print('readyok',flush=True)
@@ -46,13 +43,9 @@ for line in sys.stdin:
             if mode=='reviewfallback' and not black: print('info depth 13 score cp 80 pv d2d4',flush=True)
             print('bestmove '+move,flush=True)
             continue
-        expected=['setoption name Threads value 1']
-        if mode=='maia':
-            expected+=['setoption name Backend value blas','go nodes 1']
-            assert any(command.startswith('setoption name WeightsFile value ') for command in commands)
-        else:
-            expected+=['setoption name Hash value 16','setoption name Ponder value false',
-                       'setoption name UCI_LimitStrength value false','setoption name Skill Level value 6']
+        expected=['setoption name Threads value 1','setoption name Hash value 16',
+                  'setoption name Ponder value false','setoption name UCI_LimitStrength value false',
+                  'setoption name Skill Level value 6']
         assert all(command in commands for command in expected)
         if mode=='searchtimeout': continue
         if mode=='flood':

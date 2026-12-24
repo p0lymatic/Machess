@@ -9,8 +9,9 @@ trap 'rm -rf "$state"' EXIT
 export G_DEBUG=fatal-criticals
 export XDG_DATA_HOME="$state/data" XDG_CONFIG_HOME="$state/config" XDG_STATE_HOME="$state/state"
 mkdir -p "$XDG_DATA_HOME"
-for scenario in setup resume thinking resume-thinking crash-thinking resume-crash black resume-black online; do
+for scenario in start setup resume thinking resume-thinking crash-thinking resume-crash black resume-black online; do
     case "$scenario" in
+        start) group=start;;
         setup|resume) group=white;;
         thinking|resume-thinking) group=thinking;;
         crash-thinking|resume-crash) group=crash;;

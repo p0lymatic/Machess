@@ -56,7 +56,7 @@ bool Session::completed() const {
 Board Session::replay(std::vector<std::string>* sans) const {
     require(mode=="local" || mode=="bot" || mode=="online");
     require(terminal=="playing" || terminal=="draw" || terminal=="resigned" || terminal=="finished");
-    require(engine.level>=1 && engine.level<=8 && (engine.profile=="stockfish" || engine.profile=="maia1"));
+    require(engine.level>=1 && engine.level<=8 && engine.profile=="stockfish");
     for(const auto& s:{engine.executable,engine.weights,engine.identity,online_id,owner,server_status,server_winner}) require(safe_text(s,4096));
     require(online_id.size()<=64 && owner.size()<=64);
     bool confirmed=mode=="online" && terminal=="finished" && confirmed_finish(server_status,server_winner);
@@ -138,10 +138,14 @@ std::optional<Session> SessionStore::load() const {
         s.human_white=boolean(o,"human_white"); s.flipped=boolean(o,"flipped");
         s.engine.profile=str(o,"profile"); s.engine.executable=str(o,"executable",4096);
         s.engine.weights=str(o,"weights",4096); s.engine.identity=str(o,"identity",4096); s.engine.level=number(o,"level");
+        // Old Maia saves migrate to Stockfish while keeping the chosen level.
+        bool legacy_maia=s.engine.profile=="maia1";
         auto limits=think_limit(s.engine.level);
-        require(number(o,"movetime_ms")== (s.engine.profile=="maia1"?0:limits.milliseconds));
-        require(number(o,"depth")== (s.engine.profile=="maia1"?0:limits.depth));
-        require(number(o,"nodes")== (s.engine.profile=="maia1"?1:0));
+        require(number(o,"movetime_ms")==(legacy_maia?0:limits.milliseconds));
+        require(number(o,"depth")==(legacy_maia?0:limits.depth));
+        require(number(o,"nodes")==(legacy_maia?1:0));
+        if(legacy_maia) {s.engine.profile="stockfish";s.engine.weights.clear();}
+        require(s.engine.profile=="stockfish");
         s.online_id=str(o,"online_id",64); s.owner=str(o,"owner",64);
         if(version==2) {s.server_status=str(o,"server_status",32);s.server_winner=str(o,"server_winner",8);}
         auto n=json_object_get_member(o,"moves"); require(n && JSON_NODE_HOLDS_ARRAY(n));
@@ -179,9 +183,9 @@ void SessionStore::save(const Session& s, bool replace) const {
     json_object_set_boolean_member(o,"human_white",s.human_white); json_object_set_boolean_member(o,"flipped",s.flipped);
     json_object_set_int_member(o,"level",s.engine.level);
     auto limits=think_limit(s.engine.level);
-    json_object_set_int_member(o,"movetime_ms",s.engine.profile=="maia1"?0:limits.milliseconds);
-    json_object_set_int_member(o,"depth",s.engine.profile=="maia1"?0:limits.depth);
-    json_object_set_int_member(o,"nodes",s.engine.profile=="maia1"?1:0);
+    json_object_set_int_member(o,"movetime_ms",limits.milliseconds);
+    json_object_set_int_member(o,"depth",limits.depth);
+    json_object_set_int_member(o,"nodes",0);
     auto a=json_array_new(); for(auto& m:s.moves) json_array_add_string_element(a,m.c_str()); json_object_set_array_member(o,"moves",a);
     auto n=json_node_new(JSON_NODE_OBJECT); json_node_take_object(n,o);
     gsize len=0; auto raw=json_to_string(n,FALSE); std::string data(raw); g_free(raw); json_node_free(n); (void)len;

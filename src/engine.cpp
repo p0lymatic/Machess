@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <sys/socket.h>
 #include <sys/prctl.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 namespace machess {
@@ -47,15 +46,9 @@ void Uci::start(const EngineSettings& s,unsigned gen,bool analysis) {
     stop();error.clear();identity.clear();options_.clear();skill=0;settings_=s;generation_=gen;analysis_=analysis;
     try {
         think_limit(s.level);
-        if(analysis_ && s.profile!="stockfish") throw std::runtime_error("Для разбора нужен Stockfish");
-        if(s.profile!="stockfish" && s.profile!="maia1") throw std::runtime_error("Неизвестный профиль движка");
-        std::string exe=s.executable.empty()?(s.profile=="stockfish"?discover():""):s.executable;
+        if(s.profile!="stockfish") throw std::runtime_error("Поддерживается только Stockfish");
+        std::string exe=s.executable.empty()?discover():s.executable;
         if(!safe(exe) || exe.empty() || access(exe.c_str(),X_OK)!=0) throw std::runtime_error("Движок не найден. Выберите исполняемый файл");
-        if(s.profile=="maia1") {
-            struct stat st{};
-            if(!safe(s.weights) || s.weights.empty() || stat(s.weights.c_str(),&st)<0 || !S_ISREG(st.st_mode) || access(s.weights.c_str(),R_OK)<0)
-                throw std::runtime_error("Нужны локальные веса Maia1");
-        }
         if(retiring_.size()>8) throw std::runtime_error("Дождитесь остановки движка");
         int in[2],out[2],err[2];
         if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,in)<0) throw std::runtime_error("Не удалось запустить движок");
@@ -89,21 +82,13 @@ void Uci::configure() {
             throw std::runtime_error("Движок не поддерживает лимит: "+name);
         set(name,std::to_string(value),"spin");
     };
-    if(settings_.profile=="stockfish") {
-        auto i=options_.find("Skill Level");
-        if(i==options_.end() || i->second.type!="spin" || i->second.min<0 || i->second.max>1000 || i->second.max-i->second.min<7) throw std::runtime_error("Нужен Stockfish с Skill Level");
-        skill=analysis_?i->second.max:i->second.min+(i->second.max-i->second.min)*(settings_.level-1)/7;
-        spin("Threads",1);spin("Hash",16);set("Ponder","false","check");
-        if(options_.count("UCI_LimitStrength")) set("UCI_LimitStrength","false","check");
-        spin("Skill Level",skill);
-        if(analysis_ && options_.count("MultiPV")) spin("MultiPV",1);
-    } else {
-        set("WeightsFile",settings_.weights,"string");
-        auto i=options_.find("Backend");
-        if(i==options_.end() || i->second.choices.find(" var blas ")==std::string::npos) throw std::runtime_error("Нужен lc0 с CPU backend blas");
-        set("Backend","blas","combo");spin("Threads",1);
-        if(options_.count("Ponder")) set("Ponder","false","check");
-    }
+    auto i=options_.find("Skill Level");
+    if(i==options_.end() || i->second.type!="spin" || i->second.min<0 || i->second.max>1000 || i->second.max-i->second.min<7) throw std::runtime_error("Нужен Stockfish с Skill Level");
+    skill=analysis_?i->second.max:i->second.min+(i->second.max-i->second.min)*(settings_.level-1)/7;
+    spin("Threads",1);spin("Hash",16);set("Ponder","false","check");
+    if(options_.count("UCI_LimitStrength")) set("UCI_LimitStrength","false","check");
+    spin("Skill Level",skill);
+    if(analysis_ && options_.count("MultiPV")) spin("MultiPV",1);
     send("ucinewgame");send("isready");phase_=Phase::ReadyWait;deadline_=monotonic_ms()+handshake_ms_;
 }
 void Uci::line(const std::string& s) {
@@ -152,8 +137,8 @@ void Uci::search(const Session& s,unsigned gen) {
     std::string command="position fen "+s.start_fen+" moves";
     for(auto& m:s.moves) command+=" "+m;
     send(command);
-    send(settings_.profile=="maia1"?"go nodes 1":"go movetime "+std::to_string(limits.milliseconds)+" depth "+std::to_string(limits.depth));
-    phase_=Phase::Search;deadline_=monotonic_ms()+(settings_.profile=="maia1"?15000:limits.milliseconds+handshake_ms_);
+    send("go movetime "+std::to_string(limits.milliseconds)+" depth "+std::to_string(limits.depth));
+    phase_=Phase::Search;deadline_=monotonic_ms()+limits.milliseconds+handshake_ms_;
 }
 void Uci::analyse(const Session& s,size_t ply,unsigned gen) {
     if(!analysis_ || !ready() || gen!=generation_ || !s.completed() || ply>s.moves.size())

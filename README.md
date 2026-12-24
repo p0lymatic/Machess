@@ -100,14 +100,10 @@ MACHESS_PACKAGE=artifacts/offline-package/machess_0.1.0_amd64.deb scripts/verify
 Smoke по умолчанию создаёт отдельные временные настройки и состояние; обычное
 сохранение пользователя не сбрасывается.
 
-Дополнительно доступен **совместимый профиль Maia1**, а не имитация уровнем
-Stockfish: нужен собственный lc0 с CPU backend `blas` и подлинные локальные
-веса оригинальной Maia1. Он проверяет UCI-параметры и отправляет `go nodes 1`;
-нет автоматической загрузки моделей или подмены движка. **Настоящие lc0/Maia
-не проверены**: в использованном Debian Bookworm repository пакет lc0 не найден.
-Профиль проверен лишь subprocess-фикстурой. Maia2/3 не заявлены как UCI.
-Указания авторов: [CSSLab Maia](https://github.com/CSSLab/maia-chess),
-[UCI Stockfish](https://official-stockfish.github.io/docs/stockfish-wiki/UCI-Protocol-and-Stockfish-Commands.html).
+Соперник с компьютером — только **Stockfish** (системный пакет или путь,
+указанный в настройках движка). Старые сохранения с неподдерживаемым профилем
+открываются как Stockfish с тем же уровнем без потери партии. Справочник
+протокола: [UCI Stockfish](https://official-stockfish.github.io/docs/stockfish-wiki/UCI-Protocol-and-Stockfish-Commands.html).
 ARM, Hildon и скорость/память на N900 всё ещё требуют проверки на устройстве.
 
 

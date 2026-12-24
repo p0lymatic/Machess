@@ -14,7 +14,8 @@ class App {
     GtkWidget *window_ = nullptr, *canvas_ = nullptr, *title_ = nullptr, *menu_ = nullptr,
               *appearance_ = nullptr, *preview_ = nullptr, *lobby_ = nullptr, *lobby_box_ = nullptr,
               *lobby_status_ = nullptr;
-    GtkWidget *result_panel_=nullptr, *review_header_=nullptr, *normal_header_=nullptr;
+    GtkWidget *result_panel_=nullptr, *review_header_=nullptr, *normal_header_=nullptr,
+              *start_panel_=nullptr;
     std::unique_ptr<Updater> updater_;
     std::string updater_error_, updates_smoke_session_;
     GtkWidget *updates_=nullptr, *updates_status_=nullptr, *updates_progress_=nullptr,
@@ -99,6 +100,8 @@ class App {
     void flip_board();
     void offline_smoke_tick();
     void show_menu(GtkWidget *);
+    void show_start_screen();
+    void start_stockfish();
     void show_appearance();
     void show_lobby();
     void rebuild_lobby();

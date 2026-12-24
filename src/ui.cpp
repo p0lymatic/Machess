@@ -170,6 +170,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     gtk_widget_set_no_show_all(fullscreen_actions,TRUE);
     auto* native_menu = HILDON_APP_MENU(hildon_app_menu_new());
     for (auto item : std::vector<std::pair<const char *, std::function<void()>>>{
+             {"Главное меню", [this] { show_start_screen(); }},
              {"Локальная партия", [this] { local_game(); }},
              {"С компьютером", [this] { bot_dialog(); }},
              {"Lichess", [this] { show_lobby(); }},
@@ -267,6 +268,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     update();
     gtk_widget_show_all(window_);
     gtk_widget_grab_focus(canvas_);
+    if (!smoke_ || offline_smoke_ == "start") show_start_screen();
     if(config_.fullscreen)request_fullscreen(true);
     timer_ = g_timeout_add(16, tick, this);
     if (smoke_)
@@ -452,7 +454,7 @@ void App::draw(cairo_t *cr, int w, int h) {
     bool topwhite = flipped_, bottomwhite = !flipped_;
     auto player = [&](bool white, double y) {
         std::string name = online_ ? (white ? (client_.game.white_name.empty()?"Белые":client_.game.white_name) : (client_.game.black_name.empty()?"Чёрные":client_.game.black_name))
-                                   : offline_->record().mode == "bot" ? (white == offline_->record().human_white ? "Вы" : offline_->record().engine.profile == "maia1" ? "Maia1" : "Stockfish") : (white ? "Белые" : "Чёрные");
+                                   : offline_->record().mode == "bot" ? (white == offline_->record().human_white ? "Вы" : "Stockfish") : (white ? "Белые" : "Чёрные");
         text(cr, white ? "БЕЛЫЕ" : "ЧЁРНЫЕ", left, y, 13, "#aaaaaa", side);
         rect(cr, left, y + 30, 38, 38, config_.accent, .18);
         text(cr, name.empty() ? "?" : name.substr(0, g_utf8_next_char(name.c_str()) - name.c_str()),
@@ -470,7 +472,7 @@ void App::draw(cairo_t *cr, int w, int h) {
     player(bottomwhite, by_ + size * .55);
     text(cr, "ПАРТИЯ", right, top, 13, "#aaaaaa", right_width);
     text(cr, online_ ? "Lichess" : offline_->record().mode == "bot" ? "Компьютер" : "Локально", right, top + 27, 23, "#eeeeee", right_width);
-    text(cr, online_ ? "Board API" : offline_->record().mode == "bot" ? (offline_->record().engine.profile == "maia1" ? "Maia1 · CPU" : "Уровень " + std::to_string(offline_->record().engine.level)) : "Два игрока", right, top + 59, 19, "#cccccc", right_width);
+    text(cr, online_ ? "Board API" : offline_->record().mode == "bot" ? "Уровень " + std::to_string(offline_->record().engine.level) : "Два игрока", right, top + 59, 19, "#cccccc", right_width);
     if (online_)
         text(cr, current_result()?"Завершена":client_.game_ready ? "Синхронизировано" : "Подключение…", right, top + 89, 14,
              config_.accent, right_width);
@@ -681,7 +683,6 @@ void App::bot_dialog(bool configure) {
     auto level = combo(box, "bot-level", "Уровень", {"1 · Начальный", "2 · Лёгкий", "3 · Умеренный", "4 · Средний", "5 · Сложный", "6 · Сильный", "7 · Очень сильный", "8 · Максимальный"}, offline_->record().engine.level - 1);
     auto extra = gtk_expander_new("Движок");pack(box, extra);
     auto settings = gtk_vbox_new(FALSE, 8);gtk_container_add(GTK_CONTAINER(extra), settings);
-    auto profile = combo(settings, "bot-profile", "Профиль", {"Stockfish", "Maia1 · не проверено"}, offline_->record().engine.profile == "maia1" ? 1 : 0);
     auto file = [&](const char* title, const std::string& path) {
         auto row = gtk_hbox_new(FALSE, 10);pack(row, label(title), true);
         auto w = gtk_file_chooser_button_new(title, GTK_FILE_CHOOSER_ACTION_OPEN);
@@ -689,19 +690,16 @@ void App::bot_dialog(bool configure) {
         gtk_widget_set_size_request(w, 260, 40);pack(row, w);pack(settings, row);return w;
     };
     auto exe = file("Исполняемый файл", offline_->record().engine.executable.empty() ? Uci::discover() : offline_->record().engine.executable);
-    auto weights = file("Веса Maia1", offline_->record().engine.weights);
-    struct Binding {App* app; GtkWidget *color, *level, *profile, *exe, *weights; bool configure;};
-    auto b = new Binding{this, color, level, profile, exe, weights, configure};
+    struct Binding {App* app; GtkWidget *color, *level, *exe; bool configure;};
+    auto b = new Binding{this, color, level, exe, configure};
     g_signal_connect_data(d, "response", G_CALLBACK(+[](GtkDialog* dialog, int response, gpointer ptr) {
         auto b = static_cast<Binding*>(ptr);auto a = b->app;
         if (response == GTK_RESPONSE_ACCEPT) {
             EngineSettings engine;
             engine.level = gtk_combo_box_get_active(GTK_COMBO_BOX(b->level)) + 1;
-            engine.profile = gtk_combo_box_get_active(GTK_COMBO_BOX(b->profile)) == 1 ? "maia1" : "stockfish";
+            engine.profile = "stockfish";
             auto exe = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->exe));
-            auto weights = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(b->weights));
             if (exe) {engine.executable = exe;g_free(exe);}
-            if (weights) {engine.weights = weights;g_free(weights);}
             Session s; s.mode = "bot"; s.engine = engine;
             s.human_white = gtk_combo_box_get_active(GTK_COMBO_BOX(b->color)) == 0;
             s.flipped = !s.human_white;
@@ -764,6 +762,92 @@ void App::present_panel(GtkWidget *widget) {
             delete f;
         });
 }
+void App::start_stockfish() {
+    if (Uci::discover().empty() && offline_->record().engine.executable.empty()) {
+        auto d = gtk_message_dialog_new(GTK_WINDOW(window_), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING,
+                                        GTK_BUTTONS_NONE, "%s",
+                                        "Stockfish не найден.\nУкажите путь к исполняемому файлу движка.");
+        gtk_dialog_add_buttons(GTK_DIALOG(d), "Отмена", GTK_RESPONSE_CANCEL,
+                               "Указать путь к Stockfish…", GTK_RESPONSE_ACCEPT, nullptr);
+        int r = gtk_dialog_run(GTK_DIALOG(d));
+        gtk_widget_destroy(d);
+        if (r == GTK_RESPONSE_ACCEPT) bot_dialog(true);
+        return;
+    }
+    bot_dialog();
+}
+void App::show_start_screen() {
+    if (start_panel_) {
+        gtk_window_present(GTK_WINDOW(start_panel_));
+        return;
+    }
+    cancel_mate();
+    animation_.finish();
+    auto d = gtk_dialog_new_with_buttons("Machess", GTK_WINDOW(window_),
+                                         GTK_DIALOG_DESTROY_WITH_PARENT, "К доске",
+                                         GTK_RESPONSE_CLOSE, nullptr);
+    start_panel_ = d;
+    gtk_window_set_default_size(GTK_WINDOW(d), 560, -1);
+    auto box = GTK_DIALOG(d)->vbox;
+    gtk_container_set_border_width(GTK_CONTAINER(box), 18);
+    gtk_box_set_spacing(GTK_BOX(box), 10);
+    auto heading = gtk_label_new(nullptr);
+    gtk_label_set_markup(GTK_LABEL(heading), "<span size='xx-large' weight='bold'>Machess</span>");
+    gtk_misc_set_alignment(GTK_MISC(heading), 0, .5);
+    pack(box, heading);
+    const auto &rec = offline_->record();
+    if (rec.terminal == "playing" && !rec.moves.empty()) {
+        std::string detail = rec.mode == "online" ? "Lichess"
+                             : rec.mode == "bot" ? "С компьютером · Stockfish · уровень " + std::to_string(rec.engine.level)
+                             : "Локальная партия";
+        detail += " · ходов: " + std::to_string(rec.moves.size());
+        auto card = gtk_vbox_new(FALSE, 4);
+        gtk_container_set_border_width(GTK_CONTAINER(card), 8);
+        auto caption = label(detail);
+        gtk_label_set_line_wrap(GTK_LABEL(caption), TRUE);
+        pack(card, caption);
+        pack(card, action("Продолжить партию", [this, d] {
+                 (void)this;
+                 gtk_widget_destroy(d);
+             }));
+        pack(box, card);
+    }
+    pack(box, action("Играть со Stockfish", [this, d] {
+             gtk_widget_destroy(d);
+             start_stockfish();
+         }));
+    pack(box, action("Локальная партия (двое)", [this, d] {
+             gtk_widget_destroy(d);
+             local_game();
+         }));
+    pack(box, action("Lichess", [this, d] {
+             gtk_widget_destroy(d);
+             show_lobby();
+         }));
+    pack(box, action("Оформление", [this, d] {
+             gtk_widget_destroy(d);
+             show_appearance();
+         }));
+    pack(box, action("Обновления", [this, d] {
+             gtk_widget_destroy(d);
+             show_updates();
+         }));
+    auto download = gtk_button_new_with_label("Скачать Stockfish…");
+    gtk_widget_set_name(download, "start-download-stockfish");
+    gtk_widget_set_sensitive(download, FALSE);
+    gtk_widget_set_tooltip_text(download, "Загрузка движка появится в следующей версии");
+    pack(box, download);
+    g_signal_connect(d, "response", G_CALLBACK(+[](GtkDialog *dialog, gint, gpointer) {
+                         gtk_widget_destroy(GTK_WIDGET(dialog));
+                     }),
+                     nullptr);
+    g_signal_connect(d, "destroy", G_CALLBACK(+[](GtkWidget *, gpointer p) {
+                         auto a = static_cast<App *>(p);
+                         a->start_panel_ = nullptr;
+                     }),
+                     this);
+    present_panel(d);
+}
 void App::show_menu(GtkWidget *anchor) {
     auto d =
         gtk_dialog_new_with_buttons("Machess", GTK_WINDOW(window_), GTK_DIALOG_DESTROY_WITH_PARENT,
@@ -783,6 +867,7 @@ void App::show_menu(GtkWidget *anchor) {
                  f();
              }));
     };
+    add("Главное меню", [this] { show_start_screen(); });
     add(fullscreen_.actual?"Выйти из полного экрана":"На весь экран",[this]{toggle_fullscreen();});
     if(current_result()) {
         add("Результат", [this] {show_result();});
@@ -1483,7 +1568,22 @@ void App::offline_smoke_tick() {
     };
     if (++smoke_wait_ < 18) return;
     smoke_wait_ = 0;
-    if (offline_smoke_ == "setup" || offline_smoke_ == "thinking" || offline_smoke_ == "crash-thinking" || offline_smoke_ == "black") {
+    if (offline_smoke_ == "start") {
+        if (smoke_step_ == 0) {
+            check(start_panel_ != nullptr, "native start screen");
+            for (auto name : {"Играть со Stockfish", "Локальная партия (двое)", "Lichess", "Оформление", "Обновления"})
+                check(find_control(start_panel_, name) != nullptr, "native start screen button");
+            auto download = find_control(start_panel_, "start-download-stockfish");
+            check(download && !gtk_widget_get_sensitive(download), "reserved Stockfish download button");
+            capture(start_panel_, "native-start-screen.png");
+            gtk_button_clicked(GTK_BUTTON(find_control(start_panel_, "Локальная партия (двое)")));
+            smoke_step_ = 1;
+        } else {
+            check(offline_->record().mode == "local" && !start_panel_, "start screen local game");
+            capture(window_, "native-start-local.png");
+            done();
+        }
+    } else if (offline_smoke_ == "setup" || offline_smoke_ == "thinking" || offline_smoke_ == "crash-thinking" || offline_smoke_ == "black") {
         if (smoke_step_ == 0) {
             check(offline_->record().moves.empty(), "smoke must start in isolated empty state");
             bot_dialog();auto tops = gtk_window_list_toplevels();GtkWidget* dialog = nullptr;

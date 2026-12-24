@@ -54,6 +54,27 @@ int main() {
     {std::ofstream out(dir+"/session.json");out<<good;}
   }
   // Version 1 saves still load; the next atomic write migrates to version 2.
+  // Old Maia1 saves load as Stockfish at the same level with weights cleared.
+  { std::ifstream f(dir+"/session.json");std::string old((std::istreambuf_iterator<char>(f)),{});
+    auto replace=[&](const std::string& from,const std::string& to) {
+      auto p=old.find(from);CHECK(p!=std::string::npos);old.replace(p,from.size(),to);
+    };
+    replace("\"profile\":\"stockfish\"","\"profile\":\"maia1\"");
+    replace("\"weights\":\"\"","\"weights\":\"/tmp/old-maia.pb.gz\"");
+    replace("\"movetime_ms\":1500","\"movetime_ms\":0");
+    replace("\"depth\":18","\"depth\":0");
+    replace("\"nodes\":0","\"nodes\":1");
+    {std::ofstream out(dir+"/session.json");out<<old;}
+    auto migrated=*store.load();
+    CHECK(migrated.engine.profile=="stockfish" && migrated.engine.weights.empty() && migrated.engine.level==8);
+    CHECK(migrated.moves==s.moves);
+    store.save(migrated);
+    { std::ifstream f2(dir+"/session.json");std::string saved((std::istreambuf_iterator<char>(f2)),{});
+      CHECK(saved.find("\"profile\":\"stockfish\"")!=std::string::npos);
+      CHECK(saved.find("\"weights\":\"\"")!=std::string::npos);
+      CHECK(saved.find("\"movetime_ms\":1500")!=std::string::npos); }
+    store.save(s);
+  }
   { std::ifstream f(dir+"/session.json");std::string v1((std::istreambuf_iterator<char>(f)),{});
     v1.replace(v1.find("\"version\":2"),11,"\"version\":1");
     for(auto field:{"server_status","server_winner"}) {

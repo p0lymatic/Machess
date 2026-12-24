@@ -29,14 +29,15 @@ int main(int argc,char**argv) {
    e.stop(); spin(e,[&]{return e.reaped();});
   }
   {
-    EngineSettings s;s.profile="maia1";s.executable=base+"/uci-maia";
-    s.weights=base+"/local weights ; literal.pb.gz";
-    {std::ofstream f(s.weights);f<<"fixture weights, not a Maia model";}
-    Uci compatible;compatible.start(s,21);spin(compatible,[&]{return compatible.ready() || !compatible.error.empty();});
-    CHECK(compatible.error.empty());Session game;game.mode="bot";game.engine=s;
-    compatible.search(game,21);spin(compatible,[&]{return compatible.has_result() || !compatible.error.empty();});
+    // Only Stockfish remains: old Maia profiles are rejected, and a stale weights path is ignored.
+    EngineSettings maia;maia.profile="maia1";maia.executable=base+"/uci-good";
+    maia.weights=base+"/missing/weights.pb.gz";
+    Uci rejected;rejected.start(maia,21);CHECK(!rejected.error.empty());
+    EngineSettings stockfish;stockfish.executable=base+"/uci-good";stockfish.weights=maia.weights;
+    Uci compatible;compatible.start(stockfish,22);spin(compatible,[&]{return compatible.ready() || !compatible.error.empty();});
+    CHECK(compatible.error.empty());Session game;game.mode="bot";game.engine=stockfish;
+    compatible.search(game,22);spin(compatible,[&]{return compatible.has_result() || !compatible.error.empty();});
     auto result=compatible.take();CHECK(result && result->uci=="e2e4");compatible.stop();spin(compatible,[&]{return compatible.reaped();});
-    unlink(s.weights.c_str());compatible.start(s,22);CHECK(!compatible.error.empty());
   }
   Uci absent; EngineSettings s;s.executable="/nonexistent/machess-stockfish";absent.start(s,1);CHECK(!absent.error.empty());
   int status; CHECK(waitpid(-1,&status,WNOHANG)==-1); // no zombie children left
