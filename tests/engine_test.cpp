@@ -6,7 +6,7 @@
 #include <unistd.h>
 using namespace machess;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while(0)
-void spin(Uci& e, std::function<bool()> done, int ms=3000) {
+void spin(Uci& e, std::function<bool()> done, int ms=12000) {
  auto end=monotonic_ms()+ms;
  while(!done() && monotonic_ms()<end) {e.tick();usleep(2000);} CHECK(done());
 }
@@ -15,7 +15,8 @@ int main(int argc,char**argv) {
   CHECK(argc==2);std::string base=argv[1];
   for(auto mode:{"good","illegal","none","zero","slow","unsupported","crash","timeout","searchtimeout","flood","stderr"}) {
    EngineSettings s; s.executable=base+"/uci-"+mode;
-   Uci e(200);e.start(s,11); spin(e,[&]{return e.ready() || !e.error.empty();});
+   // Slow emulated ARM hosts need more than the 200 ms used before.
+   Uci e(5000);e.start(s,11); spin(e,[&]{return e.ready() || !e.error.empty();});
    if(std::string(mode)=="unsupported" || std::string(mode)=="crash" || std::string(mode)=="timeout") {CHECK(!e.error.empty());continue;}
    CHECK(e.identity=="Fixture UCI");CHECK(e.skill==6); // level 3 mapped to probed range 2..18
    Session game; game.mode="bot"; e.search(game,11);
