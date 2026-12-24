@@ -168,7 +168,7 @@ App::App(bool smoke, std::string screenshots, std::string token_file,
     pack(root,fullscreen_actions);
     gtk_widget_show_all(fullscreen_actions);gtk_widget_hide(fullscreen_actions);
     gtk_widget_set_no_show_all(fullscreen_actions,TRUE);
-    auto native_menu = hildon_app_menu_new();
+    auto* native_menu = HILDON_APP_MENU(hildon_app_menu_new());
     for (auto item : std::vector<std::pair<const char *, std::function<void()>>>{
              {"Локальная партия", [this] { local_game(); }},
              {"С компьютером", [this] { bot_dialog(); }},
