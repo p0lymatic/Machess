@@ -24,6 +24,9 @@ esac
 if [ "$platform" = leste ]; then
     readelf -d "$binary" | grep -q 'NEEDED.*libhildon-1.so'
     dpkg-deb --field "$deb" Depends | grep -q libhildon1
+    # Hildon menu only scans applications/hildon; its launcher rejects SVG icons.
+    test -f "$extract/usr/share/applications/hildon/machess.desktop"
+    test -f "$extract/usr/share/icons/hicolor/64x64/apps/machess.png"
 else
     if readelf -d "$binary" | grep -q libhildon; then exit 1; fi
 fi

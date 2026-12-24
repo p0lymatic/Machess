@@ -106,7 +106,14 @@ machess = executable('machess', ['src/main.cpp', 'src/ui.cpp', 'src/ui_review.cp
 install_subdir('data/pieces', install_dir: get_option('datadir') / 'machess')
 install_data('LICENSE', 'THIRD_PARTY.md', install_dir: get_option('datadir') / 'doc/machess')
 install_data('data/machess.desktop', install_dir: get_option('datadir') / 'applications')
+if hildon.found()
+  # Hildon's menu XML reads only /usr/share/applications/hildon.
+  install_data('data/machess.desktop', install_dir: get_option('datadir') / 'applications/hildon')
+endif
 install_data('data/machess.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
+# hildon-desktop looks launcher icons up with GTK_ICON_LOOKUP_NO_SVG, so ship PNGs.
+install_data('data/machess-48.png', rename: 'machess.png', install_dir: get_option('datadir') / 'icons/hicolor/48x48/apps')
+install_data('data/machess-64.png', rename: 'machess.png', install_dir: get_option('datadir') / 'icons/hicolor/64x64/apps')
 if get_option('tests')
   executable('online-probe', 'tests/online_probe.cpp', link_with: [http, protocol, model, core], include_directories: inc, dependencies: [glib, json, curl])
 endif
