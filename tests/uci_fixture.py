@@ -23,7 +23,7 @@ for line in sys.stdin:
     elif line.startswith('go '):
         if mode.startswith('review'):
             assert 'setoption name Threads value 1' in commands
-            assert 'setoption name Hash value 16' in commands
+            assert 'setoption name Hash value 4' in commands
             assert 'setoption name Skill Level value 18' in commands
             assert line=='go movetime 350 depth 16 nodes 150000'
             if mode=='reviewcrash': sys.exit(4)
@@ -43,10 +43,11 @@ for line in sys.stdin:
             if mode=='reviewfallback' and not black: print('info depth 13 score cp 80 pv d2d4',flush=True)
             print('bestmove '+move,flush=True)
             continue
-        expected=['setoption name Threads value 1','setoption name Hash value 16',
+        expected=['setoption name Threads value 1','setoption name Hash value 4',
                   'setoption name Ponder value false','setoption name UCI_LimitStrength value false',
                   'setoption name Skill Level value 6']
         assert all(command in commands for command in expected)
+        assert line=='go movetime 120 depth 4 nodes 2000'
         if mode=='searchtimeout': continue
         if mode=='flood':
             sys.stdout.write('x'*70000);sys.stdout.flush();continue

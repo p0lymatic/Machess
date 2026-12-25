@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <sys/socket.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -133,6 +134,8 @@ void Uci::start(const EngineSettings& s,unsigned gen,bool analysis) {
         if(p==0) {
             prctl(PR_SET_PDEATHSIG, SIGKILL);
             if(getppid()!=parent) _exit(127);
+            // Keep the UI responsive on single-core devices while the engine searches.
+            setpriority(PRIO_PROCESS,0,10);
             dup2(in[1],0);dup2(out[1],1);dup2(err[1],2);
             close(in[0]);close(in[1]);close(out[0]);close(out[1]);close(err[0]);close(err[1]);
             execl(exe.c_str(),exe.c_str(),static_cast<char*>(nullptr));_exit(127);
@@ -159,7 +162,7 @@ void Uci::configure() {
     auto i=options_.find("Skill Level");
     if(i==options_.end() || i->second.type!="spin" || i->second.min<0 || i->second.max>1000 || i->second.max-i->second.min<7) throw std::runtime_error("Нужен Stockfish с Skill Level");
     skill=analysis_?i->second.max:i->second.min+(i->second.max-i->second.min)*(settings_.level-1)/7;
-    spin("Threads",1);spin("Hash",16);set("Ponder","false","check");
+    spin("Threads",1);spin("Hash",4);set("Ponder","false","check");
     if(options_.count("UCI_LimitStrength")) set("UCI_LimitStrength","false","check");
     spin("Skill Level",skill);
     if(analysis_ && options_.count("MultiPV")) spin("MultiPV",1);
@@ -211,7 +214,7 @@ void Uci::search(const Session& s,unsigned gen) {
     std::string command="position fen "+s.start_fen+" moves";
     for(auto& m:s.moves) command+=" "+m;
     send(command);
-    send("go movetime "+std::to_string(limits.milliseconds)+" depth "+std::to_string(limits.depth));
+    send("go movetime "+std::to_string(limits.milliseconds)+" depth "+std::to_string(limits.depth)+" nodes "+std::to_string(limits.nodes));
     phase_=Phase::Search;deadline_=monotonic_ms()+limits.milliseconds+handshake_ms_;
 }
 void Uci::analyse(const Session& s,size_t ply,unsigned gen) {

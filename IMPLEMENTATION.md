@@ -245,7 +245,7 @@ Ninja -j2; exit 0. `artifacts/offline-final-build.log`: 9 suites PASS,
 16 сценариев (уровни 1–8 × human white/black), несколько легальных ответов
 и restore после человеческого хода; exit 0. Измеренный ru_maxrss дочернего
 процесса 136160–136180 KiB в повторных запусках (~133 MiB), включая NNUE. Это desktop
-amd64, не обещание расхода или скорости на ARM/N900; Hash=16 MiB — лишь кеш.
+amd64, не обещание расхода или скорости на ARM/N900; Hash=4 MiB — лишь кеш.
 
 `offline-baseline.log`: прежний нативный GTK smoke PASS, снимки вынесены в
 `artifacts/offline-baseline/`, исходные baseline-артефакты не заменены.
@@ -339,7 +339,7 @@ Maia: `artifacts/offline-maia-availability.log` — apt-cache show lc0 в
 
 Разбор выполняет отдельный асинхронный UCI-процесс Stockfish (системного или скачанного через приложение).
 Сложность соперника и выбранный Maia-профиль на него не влияют. Используются
-максимальный Skill Level из ответа движка, Threads 1, Hash 16 MiB, Ponder false,
+максимальный Skill Level из ответа движка, Threads 1, Hash 4 MiB, Ponder false,
 UCI_LimitStrength false и MultiPV 1 при наличии соответствующих опций.
 Бюджет каждой позиции: `go movetime 350 depth 16 nodes 150000`; первый
 достигнутый предел завершает поиск. Проверен настоящий **Stockfish 15.1**,

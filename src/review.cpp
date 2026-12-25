@@ -14,7 +14,7 @@ bool Review::open(const Session& game,const std::string& executable) {
         auto b=game.replay();(void)b;
         auto exe=executable.empty()?Uci::discover():executable;
         struct stat st{};stat(exe.c_str(),&st);
-        std::string source="review-v1/350ms/depth16/nodes150000/threads1/hash16\n"+exe+"\n"+
+        std::string source="review-v1/350ms/depth16/nodes150000/threads1/hash4\n"+exe+"\n"+
             std::to_string(st.st_size)+"/"+std::to_string(st.st_mtim.tv_sec)+"/"+std::to_string(st.st_mtim.tv_nsec)+"\n"+
             game.mode+"/"+game.online_id+"/"+game.owner+"/"+game.server_status+"/"+game.server_winner+"/"+game.terminal+"\n"+game.start_fen;
         for(auto& u:game.moves) source+="\n"+u;

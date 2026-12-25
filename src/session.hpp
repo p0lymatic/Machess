@@ -2,7 +2,7 @@
 #include "chess.hpp"
 #include <optional>
 namespace machess {
-struct ThinkLimit { int milliseconds, depth; };
+struct ThinkLimit { int milliseconds, depth, nodes; };
 ThinkLimit think_limit(int level);
 bool confirmed_finish(const std::string& status, const std::string& winner);
 struct EngineSettings {

@@ -17,8 +17,19 @@ bool confirmed_finish(const std::string& status, const std::string& winner) {
     return status=="outoftime" || status=="timeout" || status=="variantEnd" || status=="unknownFinish";
 }
 ThinkLimit think_limit(int l) {
-    static const ThinkLimit levels[]={{80,2},{120,4},{180,6},{280,8},{450,10},{700,12},{1000,15},{1500,18}};
+    // Bounded per level: even the lowest levels must not search for long or deep
+    // on a single-core N900. The node cap is a hard backstop next to movetime/depth.
+    static const ThinkLimit levels[]={
+        {50,1,200},{80,2,600},{120,4,2000},{200,6,5000},
+        {350,8,12000},{600,11,25000},{900,14,50000},{1500,18,150000}};
     if(l<1 || l>8) throw std::runtime_error("Неверный уровень");
+    return levels[l-1];
+}
+static ThinkLimit legacy_think_limit(int l) {
+    // Saved games written before nodes were persisted; kept readable on upgrade.
+    static const ThinkLimit levels[]={
+        {80,2,0},{120,4,0},{180,6,0},{280,8,0},
+        {450,10,0},{700,12,0},{1000,15,0},{1500,18,0}};
     return levels[l-1];
 }
 
@@ -141,9 +152,13 @@ std::optional<Session> SessionStore::load() const {
         // Old Maia saves migrate to Stockfish while keeping the chosen level.
         bool legacy_maia=s.engine.profile=="maia1";
         auto limits=think_limit(s.engine.level);
-        require(number(o,"movetime_ms")==(legacy_maia?0:limits.milliseconds));
-        require(number(o,"depth")==(legacy_maia?0:limits.depth));
-        require(number(o,"nodes")==(legacy_maia?1:0));
+        auto saved_ms=number(o,"movetime_ms"),saved_depth=number(o,"depth"),saved_nodes=number(o,"nodes");
+        if(legacy_maia) require(saved_ms==0 && saved_depth==0 && saved_nodes==1);
+        else {
+            auto old=legacy_think_limit(s.engine.level);
+            require((saved_ms==limits.milliseconds && saved_depth==limits.depth && saved_nodes==limits.nodes) ||
+                    (saved_ms==old.milliseconds && saved_depth==old.depth && saved_nodes==0));
+        }
         if(legacy_maia) {s.engine.profile="stockfish";s.engine.weights.clear();}
         require(s.engine.profile=="stockfish");
         s.online_id=str(o,"online_id",64); s.owner=str(o,"owner",64);
@@ -185,7 +200,7 @@ void SessionStore::save(const Session& s, bool replace) const {
     auto limits=think_limit(s.engine.level);
     json_object_set_int_member(o,"movetime_ms",limits.milliseconds);
     json_object_set_int_member(o,"depth",limits.depth);
-    json_object_set_int_member(o,"nodes",0);
+    json_object_set_int_member(o,"nodes",limits.nodes);
     auto a=json_array_new(); for(auto& m:s.moves) json_array_add_string_element(a,m.c_str()); json_object_set_array_member(o,"moves",a);
     auto n=json_node_new(JSON_NODE_OBJECT); json_node_take_object(n,o);
     gsize len=0; auto raw=json_to_string(n,FALSE); std::string data(raw); g_free(raw); json_node_free(n); (void)len;

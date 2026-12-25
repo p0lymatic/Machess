@@ -63,7 +63,7 @@ int main() {
     replace("\"weights\":\"\"","\"weights\":\"/tmp/old-maia.pb.gz\"");
     replace("\"movetime_ms\":1500","\"movetime_ms\":0");
     replace("\"depth\":18","\"depth\":0");
-    replace("\"nodes\":0","\"nodes\":1");
+    replace("\"nodes\":150000","\"nodes\":1");
     {std::ofstream out(dir+"/session.json");out<<old;}
     auto migrated=*store.load();
     CHECK(migrated.engine.profile=="stockfish" && migrated.engine.weights.empty() && migrated.engine.level==8);
@@ -74,6 +74,15 @@ int main() {
       CHECK(saved.find("\"weights\":\"\"")!=std::string::npos);
       CHECK(saved.find("\"movetime_ms\":1500")!=std::string::npos); }
     store.save(s);
+  }
+  // Saves written before per-level node caps used nodes=0; they still load.
+  { std::ifstream f(dir+"/session.json");std::string old((std::istreambuf_iterator<char>(f)),{});
+    auto p=old.find("\"nodes\":150000");CHECK(p!=std::string::npos);old.replace(p,std::string("\"nodes\":150000").size(),"\"nodes\":0");
+    {std::ofstream out(dir+"/session.json");out<<old;}
+    auto loaded=*store.load();CHECK(loaded.moves==s.moves && loaded.engine.level==8);
+    store.save(loaded);
+    std::ifstream f2(dir+"/session.json");std::string saved((std::istreambuf_iterator<char>(f2)),{});
+    CHECK(saved.find("\"nodes\":150000")!=std::string::npos);
   }
   { std::ifstream f(dir+"/session.json");std::string v1((std::istreambuf_iterator<char>(f)),{});
     v1.replace(v1.find("\"version\":2"),11,"\"version\":1");
